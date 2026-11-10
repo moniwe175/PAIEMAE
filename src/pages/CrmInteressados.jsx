@@ -6,7 +6,7 @@ import {
   CheckCircle, Clock, AlertTriangle, MessageSquare,
   ChevronRight, Link2, Send, Star, ArrowRight, Flag, ClipboardList,
   Check, X, Inbox, Archive, UserPlus, Filter, Camera,
-  BadgeDollarSign, Repeat2,
+  BadgeDollarSign, Repeat2, Columns3, List,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import {
@@ -18,11 +18,14 @@ import {
   CRM_JOURNEY_STATUS,
   enrichCrmLeads,
   getCrmAppointmentValue,
+  getSaoPauloDate,
   matchesCrmJourneyFilter,
   summarizeCrmRevenueFromAgenda,
 } from '../lib/crmJourney';
 import { enrichCrmLeadsWithAutomation, getCrmAutomationPresentation } from '../lib/crmAutomation';
+import { getCrmActionDeadline } from '../lib/crmViews';
 import CrmFunnelPanel from '../components/crm/CrmFunnelPanel';
+import CrmLeadBoard from '../components/crm/CrmLeadBoard';
 
 // ─── Constants ────────────────────────────────────────────────
 
@@ -65,12 +68,6 @@ const JOURNEY_FILTER_LABELS = {
 
 function statusConfig(key) {
   return STATUS_LIST.find(s => s.key === key) || STATUS_LIST[0];
-}
-
-function todayStr() {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).format(new Date());
 }
 
 function fmtDate(d) {
@@ -127,14 +124,12 @@ function JourneyBadge({ journey, compact = false }) {
   );
 }
 
-function isOverdue(lead) {
-  if (!lead.proxima_acao_prazo || lead.proxima_acao_concluida) return false;
-  return lead.proxima_acao_prazo < todayStr();
+function isOverdue(lead, today = getSaoPauloDate()) {
+  return getCrmActionDeadline(lead, today) === 'atrasadas';
 }
 
-function isDueToday(lead) {
-  if (!lead.proxima_acao_prazo || lead.proxima_acao_concluida) return false;
-  return lead.proxima_acao_prazo === todayStr();
+function isDueToday(lead, today = getSaoPauloDate()) {
+  return getCrmActionDeadline(lead, today) === 'hoje';
 }
 
 function normPhone(tel) {
@@ -1200,12 +1195,16 @@ export default function CrmInteressados() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [aba, setAba] = useState('fila');
+  const [viewMode, setViewMode] = useState('lista');
   const [busca, setBusca] = useState('');
   const [filtroMeus, setFiltroMeus] = useState(false);
   const [filtroSemAcao, setFiltroSemAcao] = useState(false);
   const [filtroArquivados, setFiltroArquivados] = useState(false);
   const [filtroJornada, setFiltroJornada] = useState(null);
   const [filtroOrigemParam, setFiltroOrigemParam] = useState(null);
+  const [filtroPrazo, setFiltroPrazo] = useState('');
+  const [filtroOrigem, setFiltroOrigem] = useState('');
+  const [filtroServico, setFiltroServico] = useState('');
   const [showNova, setShowNova] = useState(false);
   const [selectedLead, setSelectedLead] = useState(null);
 
@@ -1214,6 +1213,7 @@ export default function CrmInteressados() {
     const params = new URLSearchParams(location.search);
     const f = params.get('filtro');
     if (f === 'atrasados' || f === 'retornos_pendentes') {
+      setFiltroPrazo('');
       setAba('resultados');
       setFiltroSemAcao(false);
       setFiltroArquivados(false);
@@ -1299,6 +1299,27 @@ export default function CrmInteressados() {
 
   // ── Filtering ──
 
+  const today = getSaoPauloDate();
+  const hasOverdueLink = ['atrasados', 'retornos_pendentes'].includes(filtroOrigemParam);
+  const hasFilters = Boolean(
+    filtroMeus || filtroSemAcao || filtroArquivados || filtroJornada
+    || filtroOrigemParam || filtroPrazo || filtroOrigem || filtroServico || busca
+  );
+
+  const filterOptions = useMemo(() => {
+    const origins = new Set();
+    const services = new Set();
+    for (const lead of leads) {
+      if (lead.origem?.trim()) origins.add(lead.origem.trim());
+      if (lead.servico_interesse?.trim()) services.add(lead.servico_interesse.trim());
+    }
+    const alphabetical = (a, b) => a.localeCompare(b, 'pt-BR');
+    return {
+      origins: [...origins].sort(alphabetical),
+      services: [...services].sort(alphabetical),
+    };
+  }, [leads]);
+
   const enrichedLeads = useMemo(() => {
     const journeyLeads = enrichCrmLeads(leads, clientes, agendamentos);
     return enrichCrmLeadsWithAutomation(journeyLeads, automacoes);
@@ -1320,7 +1341,10 @@ export default function CrmInteressados() {
       if (filtroJornada) {
         if (!matchesCrmJourneyFilter(l, filtroJornada)) return false;
       }
-      if (['atrasados', 'retornos_pendentes'].includes(filtroOrigemParam) && !isOverdue(l)) return false;
+      if (hasOverdueLink && !isOverdue(l, today)) return false;
+      if (filtroPrazo && getCrmActionDeadline(l, today) !== filtroPrazo) return false;
+      if (filtroOrigem && l.origem?.trim() !== filtroOrigem) return false;
+      if (filtroServico && l.servico_interesse?.trim() !== filtroServico) return false;
       if (filtroSemAcao) {
         if (['encerrado_ganho', 'encerrado_perdido', 'arquivado'].includes(l.status)) return false;
         // Lead com tarefa pendente ativa: tem prazo, descrição não vazia E NÃO concluída
@@ -1341,7 +1365,7 @@ export default function CrmInteressados() {
         (l.responsavel || '').toLowerCase().includes(q)
       );
     });
-  }, [enrichedLeads, busca, filtroMeus, filtroSemAcao, filtroArquivados, filtroJornada, filtroOrigemParam, user]);
+  }, [enrichedLeads, busca, filtroMeus, filtroSemAcao, filtroArquivados, filtroJornada, hasOverdueLink, filtroPrazo, filtroOrigem, filtroServico, today, user]);
 
   const byAba = useMemo(() => {
     const prioritized = [...baseLeads].sort(compareAutomaticPriority);
@@ -1356,7 +1380,9 @@ export default function CrmInteressados() {
     };
   }, [baseLeads]);
 
-  const abaLeads = byAba[aba] || [];
+  const boardMode = viewMode === 'quadro';
+  const visibleLeads = boardMode ? byAba.resultados : byAba[aba] || [];
+  const showBoard = boardMode && !loading && !loadError && visibleLeads.length > 0;
 
   const revenueSummary = useMemo(
     () => summarizeCrmRevenueFromAgenda(enrichedLeads),
@@ -1369,8 +1395,8 @@ export default function CrmInteressados() {
     const openLeads = activeLeads.filter(l => !l._journey?.isPayingClient && l.status !== 'encerrado_perdido');
     return {
       fila:       activeLeads.filter(l => l._journey?.key === 'interessada').length,
-      atrasados:  activeLeads.filter(l => isOverdue(l)).length,
-      hoje:       activeLeads.filter(l => isDueToday(l) && !['encerrado_ganho','encerrado_perdido'].includes(l.status)).length,
+      atrasados:  activeLeads.filter(l => isOverdue(l, today)).length,
+      hoje:       activeLeads.filter(l => isDueToday(l, today) && !['encerrado_ganho','encerrado_perdido'].includes(l.status)).length,
       agendados:  activeLeads.filter(l => l._journey?.key === 'agendada').length,
       ganhos:     activeLeads.filter(l => l._journey?.isPayingClient).length,
       semAgendamento: openLeads.filter(l => l._journey?.key === 'interessada').length,
@@ -1383,7 +1409,34 @@ export default function CrmInteressados() {
         (!l.proxima_acao_prazo || !l.proxima_acao_descricao || !l.proxima_acao_descricao.trim() || l.proxima_acao_concluida === true)
       )).length,
     };
-  }, [enrichedLeads]);
+  }, [enrichedLeads, today]);
+
+  const clearFilters = () => {
+    setBusca('');
+    setFiltroMeus(false);
+    setFiltroSemAcao(false);
+    setFiltroArquivados(false);
+    setFiltroJornada(null);
+    setFiltroPrazo('');
+    setFiltroOrigem('');
+    setFiltroServico('');
+    if (filtroOrigemParam) {
+      setFiltroOrigemParam(null);
+      window.history.replaceState({}, '', '/crm');
+    }
+  };
+
+  const changeDeadlineFilter = (value) => {
+    if (hasOverdueLink) {
+      setFiltroOrigemParam(null);
+      window.history.replaceState({}, '', '/crm');
+    }
+    if (value) {
+      setFiltroSemAcao(false);
+      setAba('resultados');
+    }
+    setFiltroPrazo(value);
+  };
 
   const applyJourneyFilter = (filter) => {
     setFiltroJornada(current => current === filter ? null : filter);
@@ -1405,7 +1458,7 @@ export default function CrmInteressados() {
   }
 
   return (
-    <div>
+    <div className="crm-page">
       {/* Modals */}
       {showNova && (
         <NovaLeadModal
@@ -1426,7 +1479,7 @@ export default function CrmInteressados() {
       )}
 
       {/* Header */}
-      <div className="page-header" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+      <div className="page-header" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
         <div>
           <div className="page-header-label"><UserPlus />CRM</div>
           <h1 className="page-title">Interessados</h1>
@@ -1434,7 +1487,7 @@ export default function CrmInteressados() {
             Da primeira conversa ao retorno · a Agenda atualiza a jornada automaticamente
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
           <button className="btn btn-ghost" onClick={load} disabled={loading}>
             <RefreshCw style={{ width: 14, height: 14, animation: loading ? 'spin 1s linear infinite' : 'none' }} />
             Atualizar
@@ -1450,7 +1503,7 @@ export default function CrmInteressados() {
       <div style={{
         marginBottom: 16, padding: '11px 14px', borderRadius: 10,
         background: '#F5F3FF', border: '1px solid #DDD6FE',
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16,
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 16,
       }}>
         <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
           <BadgeDollarSign style={{ width: 17, height: 17, color: '#6D28D9', marginTop: 1, flexShrink: 0 }} />
@@ -1534,7 +1587,7 @@ export default function CrmInteressados() {
         <span><strong>Regra provisória ativa:</strong> cada atendimento finalizado é considerado uma venda paga. A Agenda comprova o avanço e o Motor registra mensagens programadas ou enviadas, sem precisar armazenar um inbox no ERP.</span>
       </div>
 
-      <div className="grid-4 section-gap" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+      <div className="grid-4 section-gap">
         {[
           { label: 'Para responder', val: revenueSummary.waitingResponse, detail: 'interessados sem agendamento', cor: '#D97706', icon: Inbox },
           { label: 'Agenda futura', val: revenueSummary.scheduled, detail: 'pessoas com horário ativo', cor: '#2563EB', icon: Calendar },
@@ -1589,7 +1642,7 @@ export default function CrmInteressados() {
         <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>As filas abaixo mudam sozinhas conforme a Agenda avança.</div>
       </div>
 
-      <div className="grid-4 section-gap" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+      <div className="grid-4 section-gap">
         {[
           { key: 'sem_agendamento', label: 'Sem agendamento', val: stats.semAgendamento, cor: '#D97706', icon: Inbox },
           { key: 'faltaram', label: 'Reagendar', val: stats.faltaram, cor: '#DC2626', icon: AlertTriangle },
@@ -1622,7 +1675,10 @@ export default function CrmInteressados() {
         </button>
         <button
           className={`btn btn-sm ${filtroSemAcao ? 'btn-primary' : 'btn-ghost'}`}
-          onClick={() => setFiltroSemAcao(v => !v)}
+          onClick={() => {
+            if (!filtroSemAcao) changeDeadlineFilter('');
+            setFiltroSemAcao(v => !v);
+          }}
           style={{ fontSize: 12 }}
         >
           Sem próxima ação
@@ -1639,10 +1695,10 @@ export default function CrmInteressados() {
             {JOURNEY_FILTER_LABELS[filtroJornada]}
           </span>
         )}
-        {(filtroMeus || filtroSemAcao || filtroArquivados || filtroJornada || busca) && (
+        {hasFilters && (
           <button
             className="btn btn-ghost btn-sm"
-            onClick={() => { setFiltroMeus(false); setFiltroSemAcao(false); setFiltroArquivados(false); setFiltroJornada(null); setBusca(''); }}
+            onClick={clearFilters}
             style={{ fontSize: 12, color: 'var(--text-muted)' }}
           >
             <XCircle style={{ width: 12, height: 12 }} /> Limpar filtros
@@ -1650,33 +1706,61 @@ export default function CrmInteressados() {
         )}
       </div>
 
+      <div className="crm-view-filters">
+        <label>
+          Prazo da próxima ação
+          <select value={hasOverdueLink ? 'atrasadas' : filtroPrazo} onChange={e => changeDeadlineFilter(e.target.value)}>
+            <option value="">Todos os prazos</option>
+            <option value="atrasadas">Atrasadas</option>
+            <option value="hoje">Vencem hoje</option>
+            <option value="a_vencer">A vencer</option>
+          </select>
+        </label>
+        <label>
+          Origem
+          <select value={filtroOrigem} onChange={e => { setFiltroOrigem(e.target.value); setAba('resultados'); }}>
+            <option value="">Todas as origens</option>
+            {filterOptions.origins.map(origin => <option key={origin}>{origin}</option>)}
+          </select>
+        </label>
+        <label>
+          Serviço
+          <select value={filtroServico} onChange={e => { setFiltroServico(e.target.value); setAba('resultados'); }}>
+            <option value="">Todos os serviços</option>
+            {filterOptions.services.map(service => <option key={service}>{service}</option>)}
+          </select>
+        </label>
+      </div>
+
       {/* Tabs + Search */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
-        <div className="tabs">
-          {ABAS.map(a => {
-            const count = byAba[a.key]?.length || 0;
-            const isAlert = (a.key === 'fila' && stats.fila > 0) || (a.key === 'perdidos' && byAba.perdidos.length > 0);
-            return (
-              <button
-                key={a.key}
-                className={`tab-item${aba === a.key ? ' active' : ''}`}
-                onClick={() => setAba(a.key)}
-              >
-                {a.label}
-                {count > 0 && (
-                  <span style={{
-                    marginLeft: 6, minWidth: 18, height: 18, padding: '0 5px',
-                    borderRadius: 99, fontSize: 10, fontWeight: 800,
-                    background: isAlert ? '#DC2626' : 'var(--color-primary)',
-                    color: '#fff', display: 'inline-flex', alignItems: 'center',
-                  }}>
-                    {count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
+        {!boardMode && (
+          <div className="tabs">
+            {ABAS.map(a => {
+              const count = byAba[a.key]?.length || 0;
+              const isAlert = (a.key === 'fila' && stats.fila > 0) || (a.key === 'perdidos' && byAba.perdidos.length > 0);
+              return (
+                <button
+                  key={a.key}
+                  className={`tab-item${aba === a.key ? ' active' : ''}`}
+                  onClick={() => setAba(a.key)}
+                >
+                  {a.label}
+                  {count > 0 && (
+                    <span style={{
+                      marginLeft: 6, minWidth: 18, height: 18, padding: '0 5px',
+                      borderRadius: 99, fontSize: 10, fontWeight: 800,
+                      background: isAlert ? '#DC2626' : 'var(--color-primary)',
+                      color: '#fff', display: 'inline-flex', alignItems: 'center',
+                    }}>
+                      {count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
         <div className="search-box">
           <Search />
           <input
@@ -1687,17 +1771,26 @@ export default function CrmInteressados() {
             aria-label="Buscar interessados"
           />
         </div>
+        <div className="crm-view-switch" role="group" aria-label="Visualização dos interessados">
+          <button type="button" className={`btn btn-sm ${boardMode ? 'btn-ghost' : 'btn-primary'}`} aria-pressed={!boardMode} onClick={() => setViewMode('lista')}>
+            <List aria-hidden="true" /> Lista
+          </button>
+          <button type="button" className={`btn btn-sm ${boardMode ? 'btn-primary' : 'btn-ghost'}`} aria-pressed={boardMode} onClick={() => setViewMode('quadro')}>
+            <Columns3 aria-hidden="true" /> Quadro
+          </button>
+        </div>
       </div>
 
-      {/* Table */}
-      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-        <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-dark)', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Star style={{ width: 14, height: 14, color: 'var(--color-primary)' }} />
-            {ABAS.find(a => a.key === aba)?.label || JOURNEY_FILTER_LABELS[filtroOrigemParam] || 'Resultados filtrados'}
-            {abaLeads.length > 0 && <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>— {abaLeads.length}</span>}
-          </span>
-        </div>
+      <div className={showBoard ? undefined : 'card'} style={showBoard ? undefined : { padding: 0, overflow: 'hidden' }}>
+        {!boardMode && (
+          <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-dark)', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Star style={{ width: 14, height: 14, color: 'var(--color-primary)' }} />
+              {ABAS.find(a => a.key === aba)?.label || JOURNEY_FILTER_LABELS[filtroOrigemParam] || 'Resultados filtrados'}
+              {visibleLeads.length > 0 && <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>— {visibleLeads.length}</span>}
+            </span>
+          </div>
+        )}
 
         {loading ? (
           <div className="empty-state">
@@ -1710,33 +1803,36 @@ export default function CrmInteressados() {
             <p style={{ marginTop: 12 }}>Erro ao carregar os dados.</p>
             <button className="btn btn-ghost" onClick={load} style={{ marginTop: 8 }}>Tentar novamente</button>
           </div>
-        ) : abaLeads.length === 0 ? (
+        ) : visibleLeads.length === 0 ? (
           <div className="empty-state">
             <Users style={{ width: 32, height: 32, color: 'var(--text-muted)' }} />
             <p style={{ marginTop: 12, color: 'var(--text-muted)' }}>
-              {busca || filtroMeus || filtroSemAcao || filtroArquivados || filtroJornada
+              {hasFilters
                 ? 'Nenhum resultado para estes filtros.'
+                : boardMode          ? 'Nenhum interessado cadastrado.'
                 : aba === 'fila'       ? 'Tudo respondido por enquanto.'
                 : aba === 'agendados'  ? 'Nenhum interessado agendado.'
                 : aba === 'atendidos'  ? 'Nenhum interessado atendido ainda.'
                 : aba === 'perdidos'   ? 'Nenhum interessado perdido.'
                 : 'Nenhum interessado cadastrado.'}
             </p>
-            {(busca || filtroMeus || filtroSemAcao || filtroJornada) && (
+            {hasFilters && (
               <button
                 className="btn btn-ghost"
                 style={{ marginTop: 8 }}
-                onClick={() => { setBusca(''); setFiltroMeus(false); setFiltroSemAcao(false); setFiltroJornada(null); }}
+                onClick={clearFilters}
               >
                 Limpar filtros
               </button>
             )}
-            {aba === 'fila' && !busca && !filtroMeus && !filtroSemAcao && !filtroJornada && canWriteCrm && (
+            {(boardMode || aba === 'fila') && !hasFilters && canWriteCrm && (
               <button className="btn btn-primary" onClick={() => setShowNova(true)} style={{ marginTop: 12 }}>
                 <Plus />Cadastrar primeiro interessado
               </button>
             )}
           </div>
+        ) : showBoard ? (
+          <CrmLeadBoard leads={visibleLeads} today={today} onOpen={handleLeadClick} />
         ) : (
           <div className="table-wrapper">
             <table>
@@ -1757,13 +1853,13 @@ export default function CrmInteressados() {
                 </tr>
               </thead>
               <tbody>
-                {abaLeads.map(lead => (
+                {visibleLeads.map(lead => (
                   <LeadRow
                     key={lead.id}
                     lead={lead}
                     onClick={() => handleLeadClick(lead)}
-                    overdue={isOverdue(lead)}
-                    dueToday={isDueToday(lead)}
+                    overdue={isOverdue(lead, today)}
+                    dueToday={isDueToday(lead, today)}
                     isFila={aba === 'fila'}
                   />
                 ))}
@@ -1774,7 +1870,7 @@ export default function CrmInteressados() {
       </div>
 
       {/* Summary: losses breakdown */}
-      {aba === 'perdidos' && byAba.perdidos.length > 0 && (() => {
+      {!boardMode && aba === 'perdidos' && byAba.perdidos.length > 0 && (() => {
         const perdidos = byAba.perdidos;
         const motivoMap = {};
         perdidos.forEach(l => {

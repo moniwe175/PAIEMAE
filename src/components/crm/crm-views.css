@@ -1,0 +1,153 @@
+.crm-view-filters,
+.crm-view-switch {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.crm-view-filters {
+  margin: 12px 0 16px;
+}
+
+.crm-view-filters label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  color: var(--text-medium);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.crm-view-filters select {
+  max-width: min(230px, 100%);
+  min-height: 36px;
+  padding: 5px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--bg-card);
+  color: var(--text-dark);
+  font: inherit;
+}
+
+.crm-board {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(210px, 1fr);
+  align-items: start;
+  gap: 12px;
+  max-width: 100%;
+  padding: 3px 3px 14px;
+  overflow-x: auto;
+}
+
+.crm-board-column {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--bg-card-hover);
+}
+
+.crm-board-column h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  color: var(--text-dark);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.crm-board-stage-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.crm-board-count {
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 20px;
+  background: var(--bg-card);
+  color: var(--text-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.crm-board-column ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.crm-board-card {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--bg-card);
+  color: var(--text-medium);
+  font: inherit;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  text-align: left;
+  cursor: pointer;
+}
+
+.crm-board-card:hover {
+  border-color: var(--color-primary-light);
+}
+
+.crm-board:focus-visible,
+.crm-board-card:focus-visible {
+  outline: 2px solid var(--color-primary-light);
+  outline-offset: -2px;
+}
+
+.crm-board-card-name {
+  color: var(--text-dark);
+  font-size: 13px;
+}
+
+.crm-board-action {
+  display: grid;
+  gap: 2px;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg-card-hover);
+}
+
+.crm-board-action[data-deadline='atrasadas'] {
+  background: var(--danger-bg);
+  color: #991B1B;
+}
+
+.crm-board-action[data-deadline='hoje'] {
+  background: var(--warning-bg);
+  color: #92400E;
+}
+
+.crm-board-empty {
+  margin: 0;
+  padding: 10px 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.crm-page {
+  contain: inline-size;
+}
+
+.crm-page .tabs {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.crm-page .search-box,
+.crm-page .search-input {
+  max-width: 100%;
+}
