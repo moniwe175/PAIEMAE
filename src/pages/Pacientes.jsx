@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useLocation } from 'react-router-dom';
 import {
@@ -15,19 +15,31 @@ import { getCurrentUser, supabase } from '../lib/supabase';
 import PatientPackagesPanel from '../components/patients/PatientPackagesPanel';
 import { packageProgress, packageServiceNames } from '../lib/patientPackages';
 import {
-  appointmentPatientKey,
   buildPatientCommercialHistory,
   calculateLoyalPatientStats,
   calculateScheduledReturnStats,
+  createServiceReturnCalculator,
   derivePatientRelationship,
   getIndexedAppointmentsForPatient,
-  getAppointmentRecordedValue,
   indexAppointmentsByPatient,
-  isCompletedAppointment,
   resolvePatientSource,
   UNKNOWN_PATIENT_SOURCE,
 } from '../lib/patientAnalytics';
 import { clinicDateKey } from '../lib/clinicDate';
+
+// eslint-disable-next-line react/prop-types
+function PatientCardAction({ label, active, onClick }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={active}
+      title={label}
+      onClick={onClick}
+      style={{ position: 'absolute', inset: 0, width: '100%', border: 0, borderRadius: 'inherit', background: 'transparent', cursor: 'pointer' }}
+    />
+  );
+}
 
 // ─── Search helpers ──────────────────────────────────────────
 function normalizeSearchText(str) {
@@ -405,17 +417,17 @@ export default function Pacientes() {
   const showValues = canViewValues ? canViewValues('pacientes') : true;
   const location = useLocation();
   const [pacientes, setPacientes] = useState([]);
-  const [allAppointments, setAllAppointments] = useState([]);
   const [modal, setModal] = useState(false);
   const [editModal, setEditModal] = useState(null);
   const [deleteModal, setDeleteModal] = useState(null);
   const [busca, setBusca] = useState('');
   const [focusedPatientId, setFocusedPatientId] = useState(null);
-  const [filtro, setFiltro] = useState('Todos'); // 'Todos' | 'Ativo' | 'Inativo' | 'Novo' | 'Risco'
+  const [filtro, setFiltro] = useState('Todos');
+  const listaRef = useRef(null);
   const [ordenacao, setOrdenacao] = useState('recente'); // 'recente' | 'sessoes' | 'valor' | 'nome'
   const [selected, setSelected] = useState(null);
   const [commercialHistoryOpen, setCommercialHistoryOpen] = useState(false);
-  const [servicos, setServicos] = useState([]);
+  const [returnSettingsError, setReturnSettingsError] = useState(false);
   const [packageCatalog, setPackageCatalog] = useState([]);
   const [patientPackages, setPatientPackages] = useState([]);
   const [packageSessions, setPackageSessions] = useState([]);
@@ -453,39 +465,6 @@ export default function Pacientes() {
   // Período de Análise de Retenção & Recorrência: '30d' | '60d' | '90d'
   const [periodoRetencao, setPeriodoRetencao] = useState('60d');
 
-  // Dias sem retorno para churn: padrão 60 dias
-  const churnDiasLimite = 60;
-
-  // Calcula quantos dias o serviço está atrasado em relação ao prazo ideal
-  function calcDiasAtraso(nomeServico, dataIso) {
-    if (!dataIso || !nomeServico || !servicos || servicos.length === 0) return null;
-    const n = normalizeSearchText(nomeServico);
-    const svc = servicos.find((s) => {
-      if (!s.nome) return false;
-      const sn = normalizeSearchText(s.nome);
-      return sn === n || sn.includes(n) || n.includes(sn);
-    });
-    if (!svc || !svc.dias_para_retorno || Number(svc.dias_para_retorno) <= 0) return null;
-
-    const parts = String(dataIso).slice(0, 10).split('-');
-    if (parts.length < 3) return null;
-    const apptDate = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    apptDate.setHours(0, 0, 0, 0);
-
-    const diffDays = Math.floor((today.getTime() - apptDate.getTime()) / 86400000);
-    const prazo = Number(svc.dias_para_retorno);
-    const atraso = diffDays - prazo;
-
-    return {
-      atraso,
-      diasPassados: diffDays,
-      prazo,
-      isAtrasado: atraso > 0,
-      servicoNome: svc.nome,
-    };
-  }
 
   // Load fresh data from Supabase on mount
   useEffect(() => {
@@ -493,13 +472,13 @@ export default function Pacientes() {
       const [clientsRes, apptsRes, svcRes] = await Promise.all([
         fetchClients(),
         fetchAppointments(),
-        supabase.from('servicos').select('nome, dias_para_retorno').eq('ativo', true),
+        supabase.from('servicos').select('id, nome, dias_para_retorno').eq('ativo', true),
       ]);
       const data = clientsRes.data;
       const appts = apptsRes.data || [];
       const appointmentsByPatient = indexAppointmentsByPatient(appts);
-      setAllAppointments(appts);
-      if (svcRes.data) setServicos(svcRes.data);
+      setReturnSettingsError(Boolean(svcRes.error));
+      const calculateServiceReturns = createServiceReturnCalculator(svcRes.data || []);
 
       if (data) {
         const today = new Date();
@@ -550,8 +529,9 @@ export default function Pacientes() {
               valor: appointment.value,
             }));
 
-          // 2. Churn Risk status: sem visita há mais de 60 dias ou inativo
-          const isEmRisco = (diasSemVisita !== null && diasSemVisita >= 60) || item.status === 'inativo';
+          const serviceReturns = calculateServiceReturns(commercialHistory.timeline);
+          const overdueReturns = serviceReturns.filter((item) => item.daysLate > 0);
+          const isEmRisco = overdueReturns.length > 0;
           const relacionamento = derivePatientRelationship(totalSessoes, isEmRisco);
 
           return {
@@ -569,6 +549,8 @@ export default function Pacientes() {
             ultimaVisitaIso,
             diasSemVisita,
             isEmRisco,
+            serviceReturns,
+            overdueReturns,
             tempoMedioDias,
             totalSessoes,
             totalGasto,
@@ -670,6 +652,8 @@ export default function Pacientes() {
         ultimaVisita: 'Nunca',
         diasSemVisita: null,
         isEmRisco: false,
+        serviceReturns: [],
+        overdueReturns: [],
         tempoMedioDias: null,
         totalSessoes: 0,
         totalGasto: Number(data.total_spent) || 0,
@@ -743,122 +727,83 @@ export default function Pacientes() {
     setDeleteModal(null);
   };
 
-  // ─── 1. Taxa de retorno no período (30d / 60d / 90d) ─────────
-  const retencaoStats = useMemo(() => {
-    const days = periodoRetencao === '30d' ? 30 : periodoRetencao === '90d' ? 90 : 60;
-    const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() - days);
-    const cutoffStr = clinicDateKey(cutoff);
+  const periodo = useMemo(() => {
+    const fim = clinicDateKey();
+    const inicio = new Date(fim + 'T00:00:00Z');
+    inicio.setUTCDate(inicio.getUTCDate() - Number.parseInt(periodoRetencao, 10) + 1);
+    return { inicio: inicio.toISOString().slice(0, 10), fim };
+  }, [periodoRetencao]);
 
-    const visitsInPeriod = allAppointments.filter(
-      (a) => a.appointment_date >= cutoffStr && isCompletedAppointment(a)
-    );
+  const periodStats = useMemo(() => {
+    const attendedPatients = [];
+    const returnedIds = new Set();
+    const newIds = new Set();
+    const recurringIds = new Set();
+    let newValue = 0;
+    let recurringValue = 0;
 
-    const clientVisitCounts = {};
-    visitsInPeriod.forEach((a) => {
-      const key = appointmentPatientKey(a);
-      if (!key) return;
-      clientVisitCounts[key] = (clientVisitCounts[key] || 0) + 1;
-    });
+    pacientes.forEach((patient) => {
+      const visits = patient.historico.filter(({ dataIso }) => dataIso >= periodo.inicio && dataIso <= periodo.fim);
+      if (!visits.length) return;
 
-    const totalAtendidos = Object.keys(clientVisitCounts).length;
-    const retornaram = Object.values(clientVisitCounts).filter((c) => c >= 2).length;
-    const taxa = totalAtendidos > 0 ? Math.round((retornaram / totalAtendidos) * 100) : 0;
-
-    return {
-      taxa,
-      retornaram,
-      totalAtendidos,
-      days,
-    };
-  }, [allAppointments, periodoRetencao]);
-
-  // ─── 2. Churn Rate (Clientes inativos > X dias) ─────────────
-  const churnStats = useMemo(() => {
-    const comHistorico = pacientes.filter((p) => p.ultimaVisita !== 'Nunca');
-    const emRisco = comHistorico.filter((p) => p.diasSemVisita !== null && p.diasSemVisita >= churnDiasLimite);
-    const taxa = comHistorico.length > 0 ? Math.round((emRisco.length / comHistorico.length) * 100) : 0;
-
-    return {
-      taxa,
-      emRiscoQtd: emRisco.length,
-      totalComHistorico: comHistorico.length,
-    };
-  }, [pacientes, churnDiasLimite]);
-
-  // ─── 3. Frequência / Tempo Médio Geral da Clínica ────────────
-  const fidelizacaoStats = useMemo(() => calculateLoyalPatientStats(pacientes), [pacientes]);
-
-  const retornoAgendadoStats = useMemo(() => {
-    const days = periodoRetencao === '30d' ? 30 : periodoRetencao === '90d' ? 90 : 60;
-    const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() - days);
-    return calculateScheduledReturnStats(pacientes, clinicDateKey(cutoff));
-  }, [pacientes, periodoRetencao]);
-
-  // ─── 4. Novos vs Recorrentes (e Faturamento) ─────────────────
-  const novosVsRecorrentes = useMemo(() => {
-    const days = periodoRetencao === '30d' ? 30 : periodoRetencao === '90d' ? 90 : 60;
-    const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() - days);
-    const cutoffStr = clinicDateKey(cutoff);
-
-    // Agrupamento de agendamentos finalizados no período
-    const apptsPeriodo = allAppointments.filter((a) => a.appointment_date >= cutoffStr && isCompletedAppointment(a));
-
-    let faturamentoNovos = 0;
-    let faturamentoRecorrentes = 0;
-    const setNovos = new Set();
-    const setRecorrentes = new Set();
-
-    apptsPeriodo.forEach((a) => {
-      const patientKey = appointmentPatientKey(a);
-      if (!patientKey) return;
-      const v = getAppointmentRecordedValue(a);
-
-      // Verifica se o cliente tem agendamentos ANTERIORES ao cutoffStr
-      const temHistoricoAnterior = allAppointments.some(
-        (prevApt) =>
-          appointmentPatientKey(prevApt) === patientKey &&
-          isCompletedAppointment(prevApt) &&
-          prevApt.appointment_date < cutoffStr
-      );
-
-      if (temHistoricoAnterior) {
-        setRecorrentes.add(patientKey);
-        faturamentoRecorrentes += v;
+      attendedPatients.push(patient);
+      if (visits.length >= 2) returnedIds.add(patient.id);
+      const value = visits.reduce((total, visit) => total + visit.valor, 0);
+      if (patient.commercialHistory.firstVisit < periodo.inicio) {
+        recurringIds.add(patient.id);
+        recurringValue += value;
       } else {
-        setNovos.add(patientKey);
-        faturamentoNovos += v;
+        newIds.add(patient.id);
+        newValue += value;
       }
     });
 
-    const totalFat = faturamentoNovos + faturamentoRecorrentes;
-    const pctNovos = totalFat > 0 ? (faturamentoNovos / totalFat) * 100 : 0;
-    const pctRecorrentes = totalFat > 0 ? (faturamentoRecorrentes / totalFat) * 100 : 0;
-
+    const attended = newIds.size + recurringIds.size;
+    const totalValue = newValue + recurringValue;
     return {
-      qtdNovos: setNovos.size,
-      qtdRecorrentes: setRecorrentes.size,
-      faturamentoNovos,
-      faturamentoRecorrentes,
-      totalFat,
-      pctNovos,
-      pctRecorrentes,
+      attendedPatients,
+      attendedIds: new Set(attendedPatients.map((patient) => patient.id)),
+      loyalIds: new Set(attendedPatients.filter((patient) => patient.relacionamento === 'Fidelizado').map((patient) => patient.id)),
+      returnedIds, newIds, recurringIds, attended, newValue, recurringValue,
+      returnRate: attended > 0 ? Math.round((returnedIds.size / attended) * 100) : 0,
+      newValuePercent: totalValue > 0 ? (newValue / totalValue) * 100 : 0,
+      recurringValuePercent: totalValue > 0 ? (recurringValue / totalValue) * 100 : 0,
     };
-  }, [allAppointments, periodoRetencao]);
+  }, [pacientes, periodo]);
 
-  // ─── 5. Origem do Cliente (Distribuição por Canal) ───────────
+  const churnStats = useMemo(() => {
+    const toContact = new Set();
+    const alreadyScheduled = new Set();
+    const overdueInPeriod = new Map();
+    pacientes.forEach((patient) => {
+      const overdue = patient.overdueReturns.filter((item) => item.dueDate >= periodo.inicio && item.dueDate < periodo.fim);
+      if (!overdue.length) return;
+      overdueInPeriod.set(patient.id, overdue);
+      const group = overdue.some((item) => !item.next) ? toContact : alreadyScheduled;
+      group.add(patient.id);
+    });
+    return { toContact, alreadyScheduled, overdueInPeriod };
+  }, [pacientes, periodo]);
+
+  const fidelizacaoStats = useMemo(
+    () => calculateLoyalPatientStats(periodStats.attendedPatients),
+    [periodStats],
+  );
+  const retornoAgendadoStats = useMemo(
+    () => calculateScheduledReturnStats(periodStats.attendedPatients),
+    [periodStats],
+  );
+
   const canaisData = useMemo(() => {
     const map = {};
     CANAIS_AQUISICAO.forEach((c) => (map[c] = 0));
 
-    pacientes.forEach((p) => {
+    periodStats.attendedPatients.forEach((p) => {
       const orig = p.origem || UNKNOWN_PATIENT_SOURCE;
       map[orig] = (map[orig] || 0) + 1;
     });
 
-    const total = pacientes.length;
+    const total = periodStats.attended;
     const list = Object.entries(map).map(([name, value]) => ({
       name,
       value,
@@ -867,7 +812,7 @@ export default function Pacientes() {
     }));
 
     return list.filter((i) => i.value > 0);
-  }, [pacientes]);
+  }, [periodStats]);
 
   const canaisGradient = useMemo(() => {
     if (canaisData.length === 0) return '#E5E7EB';
@@ -880,7 +825,44 @@ export default function Pacientes() {
     return `conic-gradient(${stops.join(', ')})`;
   }, [canaisData]);
 
-  // A origem continua disponível no gráfico de canais abaixo.
+  const filtrosDosCards = {
+    Atendidos: { label: 'Atendidos', ids: periodStats.attendedIds },
+    AtrasosPeriodo: { label: 'Retornos vencidos', ids: churnStats.overdueInPeriod },
+    FidelizadosPeriodo: { label: 'Fidelizados atendidos', ids: periodStats.loyalIds },
+    QuemChamar: { label: 'Quem chamar', ids: churnStats.toContact },
+    AtrasadosComHorario: { label: 'Atrasados com retorno agendado', ids: churnStats.alreadyScheduled },
+    RetornoPeriodo: { label: 'Retornaram', ids: periodStats.returnedIds },
+    RetornoAgendado: { label: 'Retorno já agendado', ids: retornoAgendadoStats.scheduledIds },
+    NovosPeriodo: { label: 'Novos', ids: periodStats.newIds },
+    RecorrentesPeriodo: { label: 'Recorrentes', ids: periodStats.recurringIds },
+  };
+  const idsDoFiltro = filtrosDosCards[filtro]?.ids;
+  const origemDoFiltro = filtro.startsWith('Origem:') ? filtro.slice('Origem:'.length) : null;
+  const labelDoFiltro = origemDoFiltro ? 'Origem • ' + origemDoFiltro : filtrosDosCards[filtro]?.label;
+  const filtroDeAtrasos = ['QuemChamar', 'AtrasadosComHorario', 'AtrasosPeriodo'].includes(filtro);
+  const datasPeriodo = formatDateBR(periodo.inicio) + ' a ' + formatDateBR(periodo.fim);
+
+  function mudarPeriodo(dias) {
+    setPeriodoRetencao(dias);
+    setFocusedPatientId(null);
+    setSelected(null);
+    setBusca('');
+    setPaginaAtual(1);
+    if (filtro === 'Risco') setFiltro('AtrasosPeriodo');
+    else if (filtro === 'Fidelizado') setFiltro('FidelizadosPeriodo');
+    else if (!labelDoFiltro) setFiltro('Atendidos');
+  }
+
+  function abrirListaDoCard(proximoFiltro) {
+    setFocusedPatientId(null);
+    setSelected(null);
+    setBusca('');
+    setFiltro(proximoFiltro);
+    setPaginaAtual(1);
+    listaRef.current?.focus({ preventScroll: true });
+    listaRef.current?.scrollIntoView({ block: 'start' });
+  }
+
   // ─── Filtro e Busca ──────────────────────────────────────────
   const filtrados = useMemo(() => {
     let list = pacientes;
@@ -906,6 +888,8 @@ export default function Pacientes() {
     }
 
     const filtered = list.filter((p) => {
+      if (idsDoFiltro) return idsDoFiltro.has(p.id);
+      if (origemDoFiltro) return periodStats.attendedIds.has(p.id) && (p.origem || UNKNOWN_PATIENT_SOURCE) === origemDoFiltro;
       if (filtro === 'Fidelizado') return p.relacionamento === 'Fidelizado';
       if (filtro === 'Recorrente') return p.relacionamento === 'Recorrente';
       if (filtro === 'Novo') return p.relacionamento === 'Primeira visita';
@@ -933,10 +917,10 @@ export default function Pacientes() {
     }
 
     return filtered;
-  }, [pacientes, busca, filtro, ordenacao, focusedPatientId]);
+  }, [pacientes, busca, filtro, idsDoFiltro, origemDoFiltro, periodStats, ordenacao, focusedPatientId]);
 
   // Reseta para p.1 ao trocar busca, filtro ou ordenacao
-  useEffect(() => { setPaginaAtual(1); }, [busca, filtro, ordenacao]);
+  useEffect(() => { setPaginaAtual(1); }, [busca, filtro, ordenacao, periodoRetencao]);
 
   // Fatia a lista para a página atual
   const paginados = useMemo(
@@ -1021,47 +1005,47 @@ export default function Pacientes() {
       {/* ─── 1. Top KPI Cards & Gráficos (Retorno, Risco, Tempo Médio, Indicação) ─── */}
       {showMetrics && (
         <>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginBottom: 16 }}>
+            <strong>Últimos</strong>
+            <div role="group" aria-label="Período de análise" style={{ display: 'flex', gap: 6 }}>
+              {['30d', '60d', '90d'].map((dias) => (
+                <button
+                  key={dias}
+                  type="button"
+                  aria-pressed={periodoRetencao === dias}
+                  className={periodoRetencao === dias ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                  onClick={() => mudarPeriodo(dias)}
+                >
+                  {Number.parseInt(dias, 10)} dias
+                </button>
+              ))}
+            </div>
+            <span aria-live="polite">{datasPeriodo}</span>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => abrirListaDoCard('Atendidos')}>
+              Ver atendidos ({periodStats.attended})
+            </button>
+          </div>
           <div className="grid-4 section-gap">
         {/* 1. Taxa de retorno no período */}
-        <div className="stat-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+        <div className="stat-card" style={{ position: 'relative', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+          <PatientCardAction label="Ver pacientes que retornaram no período" active={filtro === 'RetornoPeriodo'} onClick={() => abrirListaDoCard('RetornoPeriodo')} />
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
               <div className="stat-card-icon" style={{ background: '#ECFDF5', margin: 0 }}>
                 <RefreshCw style={{ color: '#10B981', width: 20, height: 20 }} />
               </div>
-              <div style={{ display: 'inline-flex', background: 'var(--bg-main, #F4F5F7)', padding: 2, borderRadius: 6, border: '1px solid var(--border-light)' }}>
-                {['30d', '60d', '90d'].map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => setPeriodoRetencao(p)}
-                    style={{
-                      border: 'none',
-                      background: periodoRetencao === p ? 'var(--bg-card, #fff)' : 'transparent',
-                      color: periodoRetencao === p ? 'var(--text-dark)' : 'var(--text-muted)',
-                      fontWeight: periodoRetencao === p ? 700 : 500,
-                      fontSize: 10,
-                      padding: '2px 6px',
-                      borderRadius: 4,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {p}
-                  </button>
-                ))}
-              </div>
             </div>
             <div className="stat-value" style={{ color: '#10B981' }}>
-              {retencaoStats.taxa}%
+              {periodStats.returnRate}%
             </div>
             <div className="stat-label">Retorno no período ({periodoRetencao})</div>
           </div>
           <div className="stat-sub" style={{ marginTop: 6 }}>
-            {retencaoStats.retornaram} de {retencaoStats.totalAtendidos} clientes retornaram
+            {periodStats.returnedIds.size} de {periodStats.attended} clientes retornaram
           </div>
         </div>
 
-        {/* 2. Churn Rate */}
+        {/* 2. Retornos atrasados */}
         <div className="stat-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
@@ -1069,28 +1053,38 @@ export default function Pacientes() {
                 <AlertTriangle style={{ color: '#DC2626', width: 20, height: 20 }} />
               </div>
               <span className="stat-badge down" style={{ fontSize: 10 }}>
-                &gt;{churnDiasLimite}d sem visita
+                Prazo vencido no período
               </span>
             </div>
-            <div className="stat-value" style={{ color: churnStats.taxa > 30 ? '#DC2626' : 'var(--text-dark)' }}>
-              {churnStats.taxa}%
+            <div className="stat-value" style={{ color: '#B91C1C' }}>
+              {returnSettingsError ? '—' : churnStats.toContact.size}
             </div>
-            <div className="stat-label">Clientes em Risco de Retorno</div>
+            <div className="stat-label">Clientes com retorno atrasado sem horário</div>
           </div>
-          <div className="stat-sub" style={{ marginTop: 6, color: '#DC2626', fontWeight: 600 }}>
-            {churnStats.emRiscoQtd} de {churnStats.totalComHistorico} com histórico · {pacientes.length - churnStats.totalComHistorico} sem histórico
-          </div>
+          {returnSettingsError ? (
+            <div className="stat-sub">Não foi possível carregar os prazos dos serviços.</div>
+          ) : (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+              <button type="button" className="btn btn-primary btn-sm" aria-pressed={filtro === 'QuemChamar'} onClick={() => abrirListaDoCard('QuemChamar')}>
+                Quem chamar
+              </button>
+              <button type="button" className="btn btn-ghost btn-sm" aria-pressed={filtro === 'AtrasadosComHorario'} onClick={() => abrirListaDoCard('AtrasadosComHorario')}>
+                Já têm horário ({churnStats.alreadyScheduled.size})
+              </button>
+            </div>
+          )}
         </div>
 
         {/* 3. Clientes Fidelizados */}
-        <div className="stat-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+        <div className="stat-card" style={{ position: 'relative', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+          <PatientCardAction label="Ver pacientes fidelizados" active={filtro === 'FidelizadosPeriodo'} onClick={() => abrirListaDoCard('FidelizadosPeriodo')} />
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
               <div className="stat-card-icon" style={{ background: '#ECFDF5', margin: 0 }}>
                 <UserCheck style={{ color: '#059669', width: 20, height: 20 }} />
               </div>
               <span className="stat-badge" style={{ fontSize: 10, color: '#047857', background: '#ECFDF5' }}>
-                {fidelizacaoStats.percentage}% da base atendida
+                {fidelizacaoStats.percentage}% dos atendidos
               </span>
             </div>
             <div className="stat-value" style={{ color: '#059669' }}>
@@ -1099,12 +1093,13 @@ export default function Pacientes() {
             <div className="stat-label">Clientes Fidelizados</div>
           </div>
           <div className="stat-sub" style={{ marginTop: 6 }}>
-            3 ou mais atendimentos · {fidelizacaoStats.withHistory} clientes com histórico
+            3 ou mais sessões no histórico e fora de risco · {fidelizacaoStats.withHistory} atendidos no período
           </div>
         </div>
 
         {/* 4. Retorno Já Agendado */}
-        <div className="stat-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+        <div className="stat-card" style={{ position: 'relative', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+          <PatientCardAction label="Ver pacientes com retorno agendado" active={filtro === 'RetornoAgendado'} onClick={() => abrirListaDoCard('RetornoAgendado')} />
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
               <div className="stat-card-icon" style={{ background: '#EFF6FF', margin: 0 }}>
@@ -1132,7 +1127,7 @@ export default function Pacientes() {
           <div className="card-header">
             <span className="card-title">
               <Share2 style={{ color: '#8B5CF6' }} />
-              Origem dos Clientes (Canais de Aquisição)
+              Origem dos clientes atendidos
             </span>
           </div>
 
@@ -1161,7 +1156,7 @@ export default function Pacientes() {
                     textAlign: 'center',
                   }}>
                     <div>
-                      <div style={{ fontSize: 18, lineHeight: 1, fontWeight: 700, color: 'var(--text-dark)' }}>{pacientes.length}</div>
+                      <div style={{ fontSize: 18, lineHeight: 1, fontWeight: 700, color: 'var(--text-dark)' }}>{periodStats.attended}</div>
                       <div style={{ fontSize: 9, color: 'var(--text-muted)', marginTop: 4 }}>pacientes</div>
                     </div>
                   </div>
@@ -1170,7 +1165,8 @@ export default function Pacientes() {
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {canaisData.map((c) => (
-                  <div key={c.name} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <div key={c.name} style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <PatientCardAction label={'Ver pacientes da origem ' + c.name} active={filtro === 'Origem:' + c.name} onClick={() => abrirListaDoCard('Origem:' + c.name)} />
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 500 }}>
                         <span style={{ width: 8, height: 8, borderRadius: '50%', background: c.color }} />
@@ -1189,7 +1185,7 @@ export default function Pacientes() {
             </div>
           ) : (
             <div style={{ textAlign: 'center', padding: 30, color: 'var(--text-muted)' }}>
-              Nenhum dado de origem cadastrado
+              Nenhum paciente atendido no período
             </div>
           )}
         </div>
@@ -1208,59 +1204,61 @@ export default function Pacientes() {
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 6 }}>
                 <span>
-                  <strong>Novos:</strong> {novosVsRecorrentes.qtdNovos}{showValues ? ` (${formatBRL(novosVsRecorrentes.faturamentoNovos)})` : ''}
+                  <strong>Novos:</strong> {periodStats.newIds.size}{showValues ? ` (${formatBRL(periodStats.newValue)})` : ''}
                 </span>
                 <span>
-                  <strong>Recorrentes:</strong> {novosVsRecorrentes.qtdRecorrentes}{showValues ? ` (${formatBRL(novosVsRecorrentes.faturamentoRecorrentes)})` : ''}
+                  <strong>Recorrentes:</strong> {periodStats.recurringIds.size}{showValues ? ` (${formatBRL(periodStats.recurringValue)})` : ''}
                 </span>
               </div>
               <div style={{ width: '100%', height: 12, background: 'var(--border-light)', borderRadius: 99, overflow: 'hidden', display: 'flex' }}>
                 <div
                   style={{
-                    width: `${novosVsRecorrentes.pctNovos}%`,
+                    width: `${periodStats.newValuePercent}%`,
                     height: '100%',
                     background: '#0284C7',
                     transition: 'width 0.4s ease',
                   }}
-                  title={`Novos: ${novosVsRecorrentes.pctNovos.toFixed(1)}%`}
+                  title={`Novos: ${periodStats.newValuePercent.toFixed(1)}%`}
                 />
                 <div
                   style={{
-                    width: `${novosVsRecorrentes.pctRecorrentes}%`,
+                    width: `${periodStats.recurringValuePercent}%`,
                     height: '100%',
                     background: '#10B981',
                     transition: 'width 0.4s ease',
                   }}
-                  title={`Recorrentes: ${novosVsRecorrentes.pctRecorrentes.toFixed(1)}%`}
+                  title={`Recorrentes: ${periodStats.recurringValuePercent.toFixed(1)}%`}
                 />
               </div>
             </div>
 
             {/* Cards de Resumo */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-              <div style={{ background: '#F0F9FF', padding: 12, borderRadius: 10, border: '1px solid #BAE6FD' }}>
+              <div style={{ position: 'relative', background: '#F0F9FF', padding: 12, borderRadius: 10, border: '1px solid #BAE6FD' }}>
+                <PatientCardAction label="Ver pacientes novos no período" active={filtro === 'NovosPeriodo'} onClick={() => abrirListaDoCard('NovosPeriodo')} />
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#0284C7', fontSize: 11, fontWeight: 700, marginBottom: 4 }}>
                   <UserPlus style={{ width: 14, height: 14 }} />
-                  PRIMEIRA VISITA (NOVOS)
+                  NOVOS NO PERÍODO
                 </div>
                 <div style={{ fontSize: 18, fontWeight: 700, color: '#0369A1' }}>
-                  {showValues ? formatBRL(novosVsRecorrentes.faturamentoNovos) : `${novosVsRecorrentes.qtdNovos} pacientes`}
+                  {showValues ? formatBRL(periodStats.newValue) : `${periodStats.newIds.size} pacientes`}
                 </div>
                 <div style={{ fontSize: 11, color: '#0284C7', marginTop: 2 }}>
-                  {novosVsRecorrentes.qtdNovos} pacientes {showValues ? `(${novosVsRecorrentes.pctNovos.toFixed(1)}% do valor registrado)` : ''}
+                  {periodStats.newIds.size} pacientes {showValues ? `(${periodStats.newValuePercent.toFixed(1)}% do valor registrado)` : ''}
                 </div>
               </div>
 
-              <div style={{ background: '#ECFDF5', padding: 12, borderRadius: 10, border: '1px solid #A7F3D0' }}>
+              <div style={{ position: 'relative', background: '#ECFDF5', padding: 12, borderRadius: 10, border: '1px solid #A7F3D0' }}>
+                <PatientCardAction label="Ver pacientes recorrentes no período" active={filtro === 'RecorrentesPeriodo'} onClick={() => abrirListaDoCard('RecorrentesPeriodo')} />
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#059669', fontSize: 11, fontWeight: 700, marginBottom: 4 }}>
                   <RefreshCw style={{ width: 14, height: 14 }} />
-                  RETORNOS (RECORRENTES)
+                  RECORRENTES NO PERÍODO
                 </div>
                 <div style={{ fontSize: 18, fontWeight: 700, color: '#047857' }}>
-                  {showValues ? formatBRL(novosVsRecorrentes.faturamentoRecorrentes) : `${novosVsRecorrentes.qtdRecorrentes} pacientes`}
+                  {showValues ? formatBRL(periodStats.recurringValue) : `${periodStats.recurringIds.size} pacientes`}
                 </div>
                 <div style={{ fontSize: 11, color: '#059669', marginTop: 2 }}>
-                  {novosVsRecorrentes.qtdRecorrentes} pacientes {showValues ? `(${novosVsRecorrentes.pctRecorrentes.toFixed(1)}% do valor registrado)` : ''}
+                  {periodStats.recurringIds.size} pacientes {showValues ? `(${periodStats.recurringValuePercent.toFixed(1)}% do valor registrado)` : ''}
                 </div>
               </div>
             </div>
@@ -1271,7 +1269,7 @@ export default function Pacientes() {
       )}
 
       {/* ─── Listagem de Pacientes com Filtros e Alerta de Churn ───── */}
-      <div style={{ display: 'flex', gap: 16 }}>
+      <div ref={listaRef} tabIndex={-1} aria-label="Lista de pacientes" style={{ display: 'flex', gap: 16, scrollMarginTop: 16 }}>
         <div style={{ flex: 1 }}>
           <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
             <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
@@ -1285,7 +1283,7 @@ export default function Pacientes() {
                   { k: 'Fidelizado', l: 'Fidelizados' },
                   { k: 'Recorrente', l: 'Recorrentes' },
                   { k: 'Novo', l: 'Primeira visita' },
-                  { k: 'Risco', l: '⚠️ Em risco' },
+                  { k: 'Risco', l: 'Todos os atrasos' },
                   { k: 'SemHistorico', l: 'Sem histórico' },
                 ].map((f) => (
                   <button
@@ -1344,6 +1342,14 @@ export default function Pacientes() {
                 <option value="nome">Nome (A–Z)</option>
               </select>
             </div>
+            {labelDoFiltro && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 20px' }}>
+                <span role="status">{labelDoFiltro} · {datasPeriodo} · {filtrados.length} {filtrados.length === 1 ? 'paciente' : 'pacientes'}</span>
+                <button type="button" className="btn btn-ghost" onClick={() => setFiltro('Todos')}>
+                  Limpar filtro
+                </button>
+              </div>
+            )}
 
             <div className="table-wrapper">
               <table>
@@ -1394,7 +1400,7 @@ export default function Pacientes() {
                       <td style={{ fontSize: 13 }}>
                         <span style={{ color: 'var(--text-dark)', fontWeight: 500 }}>{p.ultimaVisita}</span>
                         {p.diasSemVisita !== null && (
-                          <span style={{ fontSize: 10, color: p.diasSemVisita >= 60 ? '#DC2626' : 'var(--text-muted)', display: 'block' }}>
+                          <span style={{ fontSize: 10, color: p.isEmRisco ? '#DC2626' : 'var(--text-muted)', display: 'block' }}>
                             há {p.diasSemVisita} dia(s)
                           </span>
                         )}
@@ -1414,20 +1420,18 @@ export default function Pacientes() {
                       )}
                       <td>
                         {p.isEmRisco ? (
-                          <span
-                            className="badge"
-                            style={{
-                              background: '#FEE2E2',
-                              color: '#DC2626',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 4,
-                            }}
-                            title={`Sem retorno há ${p.diasSemVisita || 60} dias`}
-                          >
-                            <AlertTriangle style={{ width: 10, height: 10 }} />
-                            Risco Churn
-                          </span>
+                          <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 5, fontSize: 11 }}>
+                            {(filtroDeAtrasos ? churnStats.overdueInPeriod.get(p.id) : p.overdueReturns).map((item) => (
+                              <li key={item.serviceId}>
+                                <strong>{item.name}</strong>
+                                <div style={{ color: item.next ? 'var(--text-medium)' : '#B91C1C' }}>
+                                  {item.daysLate} {item.daysLate === 1 ? 'dia' : 'dias'} de atraso · {item.next
+                                    ? `agendado para ${formatDateBR(item.next.date)}${item.next.time ? ' às ' + item.next.time : ''}`
+                                    : 'falta agendar'}
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
                         ) : (
                           <span
                             className="badge"
@@ -1533,7 +1537,7 @@ export default function Pacientes() {
                   </span>
                   {selected.isEmRisco ? (
                     <span className="badge" style={{ background: '#FEE2E2', color: '#DC2626' }}>
-                      ⚠️ Risco Churn
+                      ⚠️ Retorno em atraso
                     </span>
                   ) : (
                     <span className={`badge ${selected.status === 'ativo' ? 'badge-success' : 'badge-neutral'}`}>
@@ -1635,12 +1639,31 @@ export default function Pacientes() {
                 )}
               </div>
 
+              {selected.serviceReturns.length > 0 && (
+                <section aria-label="Retorno por serviço" style={{ marginBottom: 14 }}>
+                  <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>Retorno por serviço</div>
+                  {selected.serviceReturns.map((item) => (
+                    <div key={item.serviceId} className="alert-item" style={{ display: 'block' }}>
+                      <div className="alert-item-label">{item.name}</div>
+                      <div className="alert-item-sub">Prazo {formatDateBR(item.dueDate)}</div>
+                      <div className="alert-item-sub" style={{ color: item.daysLate > 0 ? '#DC2626' : '#047857' }}>
+                        {item.daysLate > 0 ? 'Atrasado há ' + item.daysLate + ' dia(s)' : item.daysLate === 0 ? 'Retorno previsto para hoje' : 'Dentro do prazo'}
+                        {item.next ? ' · Com retorno agendado' : item.daysLate > 0 ? ' · Sem retorno agendado' : ''}
+                      </div>
+                      {item.next && (
+                        <div className="alert-item-sub">
+                          Próximo: {formatDateBR(item.next.date)}{item.next.time ? ' às ' + item.next.time : ''}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </section>
+              )}
+
               <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-medium)', marginBottom: 8 }}>
                 Histórico de Atendimentos ({(selected.historico || []).length})
               </div>
-              {(selected.historico || []).map((h, i) => {
-                const info = calcDiasAtraso(h.servico, h.dataIso);
-                return (
+              {(selected.historico || []).map((h, i) => (
                   <div key={i} className="alert-item" style={{ alignItems: 'flex-start' }}>
                     <div style={{ flex: 1 }}>
                       <div className="alert-item-label">{h.servico}</div>
@@ -1652,43 +1675,6 @@ export default function Pacientes() {
                           {h.observacoes}
                         </div>
                       )}
-                      {info !== null && (
-                        info.isAtrasado ? (
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 3,
-                              marginTop: 4,
-                              fontSize: 10,
-                              fontWeight: 700,
-                              padding: '2px 7px',
-                              borderRadius: 20,
-                              background: '#FEE2E2',
-                              color: '#DC2626',
-                            }}
-                          >
-                            ⚠ Atrasado ({info.atraso}d)
-                          </span>
-                        ) : (
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 3,
-                              marginTop: 4,
-                              fontSize: 10,
-                              fontWeight: 700,
-                              padding: '2px 7px',
-                              borderRadius: 20,
-                              background: '#DCFCE7',
-                              color: '#16A34A',
-                            }}
-                          >
-                            ✓ Em dia ({info.diasPassados}/{info.prazo}d)
-                          </span>
-                        )
-                      )}
                     </div>
                     {showValues && (
                       <div style={{ fontWeight: 700, color: 'var(--success)', fontSize: 12 }}>
@@ -1696,8 +1682,7 @@ export default function Pacientes() {
                       </div>
                     )}
                   </div>
-                );
-              })}
+              ))}
               {(selected.historico || []).length === 0 && (
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'center', margin: '12px 0' }}>
                   Nenhuma sessão finalizada.

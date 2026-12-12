@@ -25,19 +25,33 @@ function ServicoModal({ onClose, onSave, servico }) {
     fichasObrigatorias: servico?.fichasObrigatorias || (servico?.fichaObrigatoria ? [servico.fichaObrigatoria] : []),
   });
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
-  const handleSubmit = () => {
-    if (!form.nome.trim()) return;
-    onSave(form);
-    onClose();
+  const handleSubmit = async () => {
+    if (!form.nome.trim() || saving) return;
+    const days = form.dias_para_retorno === '' ? null : Number(form.dias_para_retorno);
+    if (days !== null && (!Number.isSafeInteger(days) || days < 1)) {
+      setSaveError('Informe um número inteiro de dias maior que zero ou deixe em branco.');
+      return;
+    }
+    setSaving(true);
+    setSaveError('');
+    try {
+      await onSave({ ...form, dias_para_retorno: days });
+      onClose();
+    } catch {
+      setSaveError('Não foi possível salvar o serviço. Tente novamente.');
+      setSaving(false);
+    }
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay" onClick={saving ? undefined : onClose}>
       <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 500 }}>
         <div className="modal-header">
           <span className="modal-title">{isEdit ? 'Editar Serviço' : 'Novo Serviço'}</span>
-          <button className="modal-close" onClick={onClose}><XCircle /></button>
+          <button className="modal-close" onClick={onClose} disabled={saving}><XCircle /></button>
         </div>
         <div className="form-grid-2">
           <div className="form-group" style={{ gridColumn: 'span 2' }}>
@@ -64,8 +78,9 @@ function ServicoModal({ onClose, onSave, servico }) {
             <input className="form-input" type="number" placeholder="30" value={form.comissao} onChange={e => set('comissao', e.target.value)} />
           </div>
           <div className="form-group">
-            <label className="form-label">Retorno ideal (dias)</label>
-            <input className="form-input" type="number" placeholder="Ex: 30 (vazio = sem retorno)" value={form.dias_para_retorno} onChange={e => set('dias_para_retorno', e.target.value)} />
+            <label className="form-label" htmlFor="service-return-days">Prazo de retorno (dias)</label>
+            <input id="service-return-days" className="form-input" type="number" min="1" step="1" placeholder="Ex.: 30" aria-describedby="service-return-help" value={form.dias_para_retorno} onChange={e => set('dias_para_retorno', e.target.value)} />
+            <small id="service-return-help">Conta a partir da última sessão finalizada deste serviço. Vazio desativa o alerta de atraso.</small>
           </div>
           <div className="form-group">
             <label className="form-label">Sessões do pacote</label>
@@ -119,9 +134,10 @@ function ServicoModal({ onClose, onSave, servico }) {
             <textarea className="form-textarea" placeholder="Descrição do serviço..." value={form.descricao} onChange={e => set('descricao', e.target.value)} />
           </div>
         </div>
+        {saveError && <p role="alert" style={{ color: '#B91C1C' }}>{saveError}</p>}
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 8 }}>
-          <button className="btn btn-ghost" onClick={onClose}>Cancelar</button>
-          <button className="btn btn-primary" onClick={handleSubmit}><CheckCircle />{isEdit ? 'Salvar' : 'Criar'}</button>
+          <button className="btn btn-ghost" onClick={onClose} disabled={saving}>Cancelar</button>
+          <button className="btn btn-primary" onClick={handleSubmit} disabled={saving}><CheckCircle />{saving ? 'Salvando…' : isEdit ? 'Salvar' : 'Criar'}</button>
         </div>
       </div>
     </div>
@@ -407,13 +423,7 @@ export default function Services() {
         <ServicoModal
           servico={editModal === 'new' ? null : editModal}
           onClose={() => setEditModal(null)}
-          onSave={(form) => {
-            if (editModal === 'new') {
-              addServico(form);
-            } else {
-              updateServico(editModal.id, form);
-            }
-          }}
+          onSave={(form) => editModal === 'new' ? addServico(form) : updateServico(editModal.id, form)}
         />
       )}
       {deleteId && (
@@ -508,6 +518,10 @@ export default function Services() {
 
               {/* Info */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
+                  <span style={{ color: 'var(--text-muted)' }}>Prazo de retorno</span>
+                  <span style={{ fontWeight: 600 }}>{Number(s.dias_para_retorno) > 0 ? s.dias_para_retorno + ' dias' : 'Sem prazo'}</span>
+                </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--text-muted)' }}><Clock style={{ width: 13, height: 13 }} />Duração</span>
                   <span style={{ fontWeight: 600 }}>{s.duracao} min</span>

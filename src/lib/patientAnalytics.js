@@ -1,3 +1,5 @@
+import { clinicDateKey, CLINIC_TIME_ZONE } from './clinicDate.js';
+
 export const UNKNOWN_PATIENT_SOURCE = 'Não informado';
 
 export function resolvePatientSource(client = {}) {
@@ -30,10 +32,11 @@ export function calculateLoyalPatientStats(patients = []) {
   };
 }
 
-export function calculateScheduledReturnStats(patients = [], cutoffDate = '') {
+export function calculateScheduledReturnStats(patients = [], cutoffDate = '', endDate = '') {
   const recentlyAttended = patients.filter((patient) => (
     Number(patient.totalSessoes) > 0
     && String(patient.ultimaVisitaIso || '') >= String(cutoffDate || '')
+    && (!endDate || patient.ultimaVisitaIso <= endDate)
   ));
   const scheduled = recentlyAttended.filter((patient) => (
     Number(patient.commercialHistory?.futureCount) > 0
@@ -41,6 +44,7 @@ export function calculateScheduledReturnStats(patients = [], cutoffDate = '') {
   ));
   return {
     scheduled: scheduled.length,
+    scheduledIds: new Set(scheduled.map((patient) => patient.id)),
     withoutReturn: recentlyAttended.length - scheduled.length,
     recentlyAttended: recentlyAttended.length,
     percentage: recentlyAttended.length > 0
@@ -144,6 +148,73 @@ export function getCommercialStatus(appointment = {}) {
   return 'scheduled';
 }
 
+function appointmentServiceId(appointment) {
+  if (appointment.service_id != null) return appointment.service_id;
+  try {
+    const notes = typeof appointment.notes === 'string' ? JSON.parse(appointment.notes) : appointment.notes;
+    return notes?.service_id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function serviceNameKey(name) {
+  return normalizedName(name).normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ');
+}
+
+export function createServiceReturnCalculator(services, referenceDate = new Date()) {
+  const today = clinicDateKey(referenceDate);
+  const time = new Intl.DateTimeFormat('en-GB', {
+    timeZone: CLINIC_TIME_ZONE, hour: '2-digit', minute: '2-digit',
+  }).format(referenceDate);
+  const byId = new Map();
+  const byName = new Map();
+  services.forEach((service) => {
+    byId.set(String(service.id), service);
+    const name = serviceNameKey(service.nome);
+    if (name) byName.set(name, byName.has(name) ? null : service);
+  });
+
+  return (timeline) => {
+    const latestVisits = new Map();
+    const nextVisits = new Map();
+    timeline.forEach((visit) => {
+      const service = visit.serviceId != null
+        ? byId.get(String(visit.serviceId))
+        : byName.get(serviceNameKey(visit.service));
+      const days = Number(service?.dias_para_retorno);
+      if (!Number.isInteger(days) || days <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(visit.date)) return;
+
+      const scheduled = visit.statusGroup === 'scheduled'
+        && (visit.date > today || (visit.date === today && visit.time >= time));
+      if (scheduled) {
+        const next = nextVisits.get(service.id);
+        if (!next || visit.timestamp < next.timestamp) nextVisits.set(service.id, visit);
+      }
+      if (visit.statusGroup === 'completed' && visit.date <= today) {
+        const latest = latestVisits.get(service.id);
+        if (!latest || visit.timestamp > latest.visit.timestamp) {
+          latestVisits.set(service.id, { service, visit, days });
+        }
+      }
+    });
+
+    return [...latestVisits.values()].flatMap(({ service, visit, days }) => {
+      const due = new Date(visit.date + 'T00:00:00Z');
+      due.setUTCDate(due.getUTCDate() + days);
+      if (Number.isNaN(due.getTime())) return [];
+      const daysLate = (Date.parse(today + 'T00:00:00Z') - due.getTime()) / 86400000;
+      return {
+        serviceId: service.id,
+        name: service.nome,
+        dueDate: due.toISOString().slice(0, 10),
+        daysLate,
+        next: nextVisits.get(service.id),
+      };
+    }).sort((a, b) => b.daysLate - a.daysLate);
+  };
+}
+
 export function buildPatientCommercialHistory(patient = {}, appointments = [], referenceDate = new Date()) {
   const reference = new Date(referenceDate);
   reference.setSeconds(0, 0);
@@ -162,6 +233,7 @@ export function buildPatientCommercialHistory(patient = {}, appointments = [], r
         time,
         timestamp: appointmentTimestamp(appointment),
         service: appointment.procedure || appointment.servico || 'Atendimento',
+        serviceId: appointmentServiceId(appointment),
         professional: appointment.professional || appointment.profissional || 'Não informado',
         notes: getAppointmentNotes(appointment),
         originalStatus: normalizeStatus(appointment.status),

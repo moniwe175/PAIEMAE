@@ -96,6 +96,7 @@ async function upsertToSupabase(svc) {
   
   const { error } = await supabase.from('servicos').upsert([dbPayload], { onConflict: 'id' });
   if (error) console.error('[upsertToSupabase] erro:', error.message);
+  return error;
 }
 
 async function deleteFromSupabase(id) {
@@ -130,30 +131,30 @@ export function useServicos() {
       comissao: Number(data.comissao) || 0,
       ativo: true,
       descricao: data.descricao || '',
+      dias_para_retorno: data.dias_para_retorno ?? null,
       fichasObrigatorias: fichas,
       fichaObrigatoria: fichas[0] || null
     };
-    await upsertToSupabase(novo);
+    const error = await upsertToSupabase(novo);
+    if (error) throw error;
     setServicos(prev => [...prev, novo]);
     return novo;
   }, []);
 
   const updateServico = useCallback(async (id, updates) => {
-    setServicos(prev => prev.map(s => {
-      if (s.id !== id) return s;
-      const fichas = updates.fichasObrigatorias !== undefined
-        ? updates.fichasObrigatorias
-        : (updates.fichaObrigatoria !== undefined ? (updates.fichaObrigatoria ? [updates.fichaObrigatoria] : []) : s.fichasObrigatorias);
-      const updated = {
-        ...s,
-        ...updates,
-        fichasObrigatorias: fichas,
-        fichaObrigatoria: fichas[0] || null
-      };
-      upsertToSupabase(updated);
-      return updated;
-    }));
-  }, []);
+    const service = servicos.find((item) => item.id === id);
+    if (!service) throw new Error('Serviço não encontrado.');
+    const fichas = updates.fichasObrigatorias ?? service.fichasObrigatorias ?? [];
+    const updated = {
+      ...service,
+      ...updates,
+      fichasObrigatorias: fichas,
+      fichaObrigatoria: fichas[0] || null,
+    };
+    const error = await upsertToSupabase(updated);
+    if (error) throw error;
+    setServicos((prev) => prev.map((item) => item.id === id ? updated : item));
+  }, [servicos]);
 
   const removeServico = useCallback(async (id) => {
     await deleteFromSupabase(id);
