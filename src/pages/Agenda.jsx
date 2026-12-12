@@ -604,7 +604,7 @@ function AppointmentDetailModal({ apt, profissionais, onClose, onEdit, onDelete,
                   </div>
                 )}
                 <button
-                  onClick={() => navigate('/pacientes', { state: { selectedPaciente: apt.paciente } })}
+                  onClick={() => navigate('/pacientes', { state: { selectedClientId: apt.client_id, selectedPaciente: apt.paciente, selectedTelefone: apt.telefone } })}
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -683,7 +683,7 @@ function AppointmentDetailModal({ apt, profissionais, onClose, onEdit, onDelete,
               </button>
             )}
             <button
-              onClick={() => navigate('/pacientes', { state: { selectedPaciente: apt.paciente } })}
+              onClick={() => navigate('/pacientes', { state: { selectedClientId: apt.client_id, selectedPaciente: apt.paciente, selectedTelefone: apt.telefone } })}
               style={{ padding: '8px 14px', borderRadius: 10, border: '1.5px solid #C73B6D', background: '#FFF5F8', fontSize: 13, fontWeight: 600, cursor: 'pointer', color: '#C73B6D', display: 'flex', alignItems: 'center', gap: 5 }}
             >
               <User style={{ width: 13, height: 13 }} />Ver Perfil

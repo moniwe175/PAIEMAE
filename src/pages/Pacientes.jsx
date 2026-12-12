@@ -410,7 +410,9 @@ export default function Pacientes() {
   const [editModal, setEditModal] = useState(null);
   const [deleteModal, setDeleteModal] = useState(null);
   const [busca, setBusca] = useState('');
+  const [focusedPatientId, setFocusedPatientId] = useState(null);
   const [filtro, setFiltro] = useState('Todos'); // 'Todos' | 'Ativo' | 'Inativo' | 'Novo' | 'Risco'
+  const [ordenacao, setOrdenacao] = useState('recente'); // 'recente' | 'sessoes' | 'valor' | 'nome'
   const [selected, setSelected] = useState(null);
   const [commercialHistoryOpen, setCommercialHistoryOpen] = useState(false);
   const [servicos, setServicos] = useState([]);
@@ -541,7 +543,10 @@ export default function Pacientes() {
             .map((appointment) => ({
               dataIso: appointment.date,
               data: formatDateBR(appointment.date),
+              hora: appointment.time || '',
               servico: appointment.service,
+              profissional: appointment.professional || '',
+              observacoes: appointment.notes || '',
               valor: appointment.value,
             }));
 
@@ -584,16 +589,31 @@ export default function Pacientes() {
 
   // Auto-select patient if navigated from Agenda
   useEffect(() => {
-    if (pacientes.length > 0) {
-      const targetName = location.state?.selectedPaciente || new URLSearchParams(location.search).get('paciente');
-      if (targetName) {
-        const targetClean = targetName.trim().toLowerCase();
-        const found = pacientes.find((p) => {
-          const pName = (p.nome || '').trim().toLowerCase();
-          return pName === targetClean || pName.includes(targetClean) || targetClean.includes(pName);
-        });
-        if (found) setSelected(found);
-      }
+    if (pacientes.length === 0) return;
+    const targetId = location.state?.selectedClientId;
+    const targetName = location.state?.selectedPaciente || new URLSearchParams(location.search).get('paciente');
+    const targetPhoneDigits = String(location.state?.selectedTelefone || '').replace(/\D/g, '').slice(-10);
+    if (!targetId && !targetName && !targetPhoneDigits) return;
+
+    let found = null;
+    if (targetId != null && targetId !== '') {
+      found = pacientes.find((p) => String(p.id) === String(targetId));
+    }
+    if (!found && targetPhoneDigits.length >= 8) {
+      found = pacientes.find((p) => String(p.telefone || '').replace(/\D/g, '').slice(-10) === targetPhoneDigits);
+    }
+    if (!found && targetName) {
+      const targetClean = targetName.trim().toLowerCase();
+      found =
+        pacientes.find((p) => (p.nome || '').trim().toLowerCase() === targetClean) ||
+        pacientes.find((p) => (p.nome || '').trim().toLowerCase().includes(targetClean)) ||
+        pacientes.find((p) => targetClean.includes((p.nome || '').trim().toLowerCase()));
+    }
+    if (found) {
+      setSelected(found);
+      setBusca(found.nome || '');
+      setFocusedPatientId(found.id);
+      setFiltro('Todos');
     }
   }, [pacientes, location]);
 
@@ -865,6 +885,10 @@ export default function Pacientes() {
   const filtrados = useMemo(() => {
     let list = pacientes;
 
+    if (focusedPatientId != null) {
+      return list.filter((p) => String(p.id) === String(focusedPatientId));
+    }
+
     if (busca.trim()) {
       const scored = list
         .map((p) => ({
@@ -881,7 +905,7 @@ export default function Pacientes() {
       list = scored.map((item) => item.paciente);
     }
 
-    return list.filter((p) => {
+    const filtered = list.filter((p) => {
       if (filtro === 'Fidelizado') return p.relacionamento === 'Fidelizado';
       if (filtro === 'Recorrente') return p.relacionamento === 'Recorrente';
       if (filtro === 'Novo') return p.relacionamento === 'Primeira visita';
@@ -889,10 +913,30 @@ export default function Pacientes() {
       if (filtro === 'Risco') return p.isEmRisco;
       return true;
     });
-  }, [pacientes, busca, filtro]);
 
-  // Reseta para p.1 ao trocar busca ou filtro
-  useEffect(() => { setPaginaAtual(1); }, [busca, filtro]);
+    if (!busca.trim()) {
+      filtered.sort((a, b) => {
+        if (ordenacao === 'recente') {
+          const da = a.ultimaVisitaIso || '';
+          const db = b.ultimaVisitaIso || '';
+          if (da !== db) return db.localeCompare(da);
+          if (b.totalSessoes !== a.totalSessoes) return b.totalSessoes - a.totalSessoes;
+        } else if (ordenacao === 'sessoes') {
+          if (b.totalSessoes !== a.totalSessoes) return b.totalSessoes - a.totalSessoes;
+          if (b.totalGasto !== a.totalGasto) return b.totalGasto - a.totalGasto;
+        } else if (ordenacao === 'valor') {
+          if (b.totalGasto !== a.totalGasto) return b.totalGasto - a.totalGasto;
+          if (b.totalSessoes !== a.totalSessoes) return b.totalSessoes - a.totalSessoes;
+        }
+        return (a.nome || '').localeCompare(b.nome || '', 'pt-BR');
+      });
+    }
+
+    return filtered;
+  }, [pacientes, busca, filtro, ordenacao, focusedPatientId]);
+
+  // Reseta para p.1 ao trocar busca, filtro ou ordenacao
+  useEffect(() => { setPaginaAtual(1); }, [busca, filtro, ordenacao]);
 
   // Fatia a lista para a página atual
   const paginados = useMemo(
@@ -1233,7 +1277,7 @@ export default function Pacientes() {
             <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
               <div className="search-box" style={{ flex: 1, minWidth: 220 }}>
                 <Search />
-                <input className="search-input" placeholder="Buscar paciente por nome ou telefone..." value={busca} onChange={(e) => setBusca(e.target.value)} />
+                <input className="search-input" placeholder="Buscar paciente por nome ou telefone..." value={busca} onChange={(e) => { setFocusedPatientId(null); setBusca(e.target.value); }} />
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {[
@@ -1246,7 +1290,7 @@ export default function Pacientes() {
                 ].map((f) => (
                   <button
                     key={f.k}
-                    onClick={() => setFiltro(f.k)}
+                    onClick={() => { setFocusedPatientId(null); setFiltro(f.k); }}
                     style={{
                       padding: '6px 12px',
                       borderRadius: 20,
@@ -1279,6 +1323,26 @@ export default function Pacientes() {
                   </button>
                 ))}
               </div>
+              <select
+                value={ordenacao}
+                onChange={(e) => setOrdenacao(e.target.value)}
+                aria-label="Ordenar pacientes"
+                style={{
+                  padding: '6px 10px',
+                  borderRadius: 10,
+                  border: '1px solid var(--border-color)',
+                  background: '#fff',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: 'var(--text-medium)',
+                  cursor: 'pointer',
+                }}
+              >
+                <option value="recente">Última visita (mais recente)</option>
+                <option value="sessoes">Mais sessões</option>
+                <option value="valor">Maior valor</option>
+                <option value="nome">Nome (A–Z)</option>
+              </select>
             </div>
 
             <div className="table-wrapper">
@@ -1564,10 +1628,15 @@ export default function Pacientes() {
                 <div style={{ fontSize: 10, color: '#3B82F6', marginTop: 2 }}>
                   {selected.diasSemVisita !== null ? `Última visita há ${selected.diasSemVisita} dias` : 'Nunca visitou'}
                 </div>
+                {selected.commercialHistory?.nextAppointment && (
+                  <div style={{ fontSize: 10, color: '#047857', fontWeight: 600, marginTop: 4 }}>
+                    Próximo: {formatDateBR(selected.commercialHistory.nextAppointment.date)} às {selected.commercialHistory.nextAppointment.time} · {selected.commercialHistory.nextAppointment.service}
+                  </div>
+                )}
               </div>
 
               <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-medium)', marginBottom: 8 }}>
-                Histórico de Atendimentos
+                Histórico de Atendimentos ({(selected.historico || []).length})
               </div>
               {(selected.historico || []).map((h, i) => {
                 const info = calcDiasAtraso(h.servico, h.dataIso);
@@ -1575,7 +1644,14 @@ export default function Pacientes() {
                   <div key={i} className="alert-item" style={{ alignItems: 'flex-start' }}>
                     <div style={{ flex: 1 }}>
                       <div className="alert-item-label">{h.servico}</div>
-                      <div className="alert-item-sub">{h.data}</div>
+                      <div className="alert-item-sub">
+                        {h.data}{h.hora ? ` às ${h.hora}` : ''}{h.profissional ? ` · ${h.profissional}` : ''}
+                      </div>
+                      {h.observacoes && (
+                        <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 3, fontStyle: 'italic' }}>
+                          {h.observacoes}
+                        </div>
+                      )}
                       {info !== null && (
                         info.isAtrasado ? (
                           <span

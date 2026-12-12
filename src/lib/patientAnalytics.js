@@ -85,6 +85,24 @@ function appointmentTimestamp(appointment = {}) {
   return date.getTime();
 }
 
+export function getAppointmentNotes(appointment = {}) {
+  try {
+    const raw = appointment.notes;
+    let obs = '';
+    if (typeof raw === 'string' && raw.trim().startsWith('{')) {
+      const parsed = JSON.parse(raw);
+      obs = String(parsed?.observacoes || parsed?.notes || '').trim();
+    } else if (raw && typeof raw === 'object') {
+      obs = String(raw.observacoes || raw.notes || '').trim();
+    } else if (typeof raw === 'string') {
+      obs = raw.trim();
+    }
+    return obs.replace(/^Observa[çc][ãa]o do Estabelecimento:\s*/i, '').trim();
+  } catch {
+    return '';
+  }
+}
+
 export function getAppointmentRecordedValue(appointment = {}) {
   const direct = Number(appointment.valor ?? appointment.value);
   if (Number.isFinite(direct) && direct > 0) return direct;
@@ -145,6 +163,7 @@ export function buildPatientCommercialHistory(patient = {}, appointments = [], r
         timestamp: appointmentTimestamp(appointment),
         service: appointment.procedure || appointment.servico || 'Atendimento',
         professional: appointment.professional || appointment.profissional || 'Não informado',
+        notes: getAppointmentNotes(appointment),
         originalStatus: normalizeStatus(appointment.status),
         statusGroup,
         value,
