@@ -1,0 +1,212 @@
+.main-content:has(.agenda-page) {
+  min-width: 0;
+  padding: 20px;
+}
+
+.agenda-page {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 40px);
+  min-height: 510px;
+}
+
+.agenda-toolbar, .agenda-toolbar > div {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.agenda-filter, .agenda-calendar-toggle {
+  background: white;
+  border: 1px solid #e5d8d5;
+  border-radius: 8px;
+  padding: 7px;
+  max-width: 160px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.agenda-calendar-toggle {
+  display: none;
+}
+
+.agenda-grid {
+  flex: 1;
+  container-type: inline-size;
+  min-width: 0;
+  overflow: auto;
+  background: white;
+  border: 1px solid #f0ebe6;
+  border-radius: 16px;
+  isolation: isolate;
+}
+
+.agenda-head {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+}
+
+.agenda-head > :first-child {
+  position: sticky;
+  left: 0;
+  background: #fafafa;
+  z-index: 2;
+}
+
+.agenda-slots {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.agenda-slots button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 0 6px;
+  border: 0;
+  color: #ac8780;
+  background: transparent;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.agenda-slots button span {
+  visibility: hidden;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.agenda-slots button:is(:hover, :focus-visible) {
+  color: #9b2c50;
+  background: #fdf2f6;
+}
+
+.agenda-slots button:is(:hover, :focus-visible) span {
+  visibility: visible;
+}
+
+.agenda-appointment {
+  line-height: 1.25;
+}
+
+.agenda-start-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.agenda-appointment[data-compact="true"] .agenda-start-time {
+  display: block;
+  font-size: 10px;
+  line-height: 12px;
+}
+
+.agenda-grid[data-view="week"] .agenda-slots button:not(:hover, :focus-visible) {
+  color: transparent;
+}
+
+.agenda-grid[data-view="week"] .agenda-slots button {
+  padding-right: 3px;
+}
+
+.agenda-week-list {
+  display: none;
+}
+
+@container (max-width: 560px) {
+  .agenda-grid[data-view="week"] .agenda-timeline {
+    display: none;
+  }
+
+  .agenda-week-list {
+    display: block;
+  }
+
+  .agenda-week-list-header {
+    display: flex;
+    position: sticky;
+    top: 0;
+    background: #fdf4f7;
+    color: #9b2c50;
+  }
+
+  .agenda-week-list button {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 44px;
+    padding: 8px 12px;
+    background: transparent;
+    border: none;
+    text-align: left;
+    font-size: 13px;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .agenda-week-list-header button:first-child {
+    flex: 1;
+    font-weight: 700;
+    text-transform: capitalize;
+  }
+
+  .agenda-week-list .agenda-week-entry {
+    flex-direction: column;
+    align-items: flex-start;
+    width: 100%;
+    border-bottom: 1px solid #f0ebe6;
+    overflow-wrap: anywhere;
+  }
+
+  .agenda-week-entry span, .agenda-week-list p {
+    color: #65514f;
+    font-size: 12px;
+  }
+
+  .agenda-week-list p {
+    padding: 10px 12px;
+  }
+}
+
+.agenda-head button:hover {
+  box-shadow: inset 0 -3px #c73b6d;
+}
+
+.agenda-overlap {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff7e6;
+  border: 1px solid #f2d9a4;
+  color: #854b0e;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+@media (max-width: 1024px) {
+  .agenda-calendar-toggle { display: block; }
+  .agenda-side[data-open="false"] { display: none !important; }
+  .agenda-side[data-open="true"] {
+    position: absolute;
+    z-index: 25;
+    max-height: 60dvh;
+    box-shadow: 0 8px 28px #432f2d30;
+    background: #f6f1ee;
+  }
+}
+
+@media (max-width: 680px) {
+  .main-content:has(.agenda-page) { padding: 8px; }
+  .agenda-page { height: calc(100dvh - 16px); }
+  .agenda-toolbar button { min-height: 34px; }
+  .agenda-date-fields { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .agenda-date-fields > :first-child { grid-column: 1 / -1; }
+  .agenda-grid + aside:has([aria-label="Fechar lista de espera"]) {
+    position: fixed;
+    inset: 8px 8px 8px auto;
+    max-width: calc(100vw - 16px);
+    z-index: 60;
+  }
+}

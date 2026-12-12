@@ -1,3 +1,4 @@
+import './Agenda.css';
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
@@ -81,7 +82,7 @@ function scoreClientMatch(clientName, clientPhone, rawQuery) {
 
 // ─── Constants ───────────────────────────────────────────────
 
-const SLOT_HEIGHT = 80; // px por hora — maior para melhor visualização
+const SLOT_HEIGHT = 120;
 const HOUR_START = 7;
 const HOUR_END = 20;
 const PX_PER_MIN = SLOT_HEIGHT / 60;
@@ -232,33 +233,29 @@ function mapFromSupabase(item) {
 // ─── Overlap layout algorithm ─────────────────────────────────
 // Retorna para cada item: { col, totalCols }
 function computeColumns(items) {
-  // items: [{ id, startMin, endMin }]
   const result = {};
-  const slots = []; // [{ endMin, col }]
-  // Ordena por startMin
-  const sorted = [...items].sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
-  for (const item of sorted) {
-    // Encontra grupos que se sobrepõem
-    let assignedCol = 0;
-    const busyCols = new Set();
-    for (const slot of slots) {
-      if (slot.endMin > item.startMin) busyCols.add(slot.col);
-    }
-    while (busyCols.has(assignedCol)) assignedCol++;
-    slots.push({ endMin: item.endMin, col: assignedCol });
-    result[item.id] = { col: assignedCol };
+  const sorted = [...items].sort((a, b) => a.startMin - b.startMin || b.endMin - a.endMin);
+  const ends = [];
+  const group = [];
+  let groupEnd = -1;
+
+  // Toda a sequência de horários sobrepostos compartilha as mesmas faixas.
+  function finishGroup() {
+    for (const id of group) result[id].totalCols = ends.length;
+    group.length = 0;
+    ends.length = 0;
   }
-  // Calcula totalCols por grupo de sobreposição
-  // Re-percorre e para cada item calcula quantas colunas no grupo
+
   for (const item of sorted) {
-    let max = result[item.id].col;
-    for (const other of sorted) {
-      if (other.id !== item.id && other.startMin < item.endMin && other.endMin > item.startMin) {
-        max = Math.max(max, result[other.id].col);
-      }
-    }
-    result[item.id].totalCols = max + 1;
+    if (item.startMin >= groupEnd) finishGroup();
+    const free = ends.findIndex((end) => end <= item.startMin);
+    const col = free === -1 ? ends.length : free;
+    ends[col] = item.endMin;
+    group.push(item.id);
+    groupEnd = Math.max(groupEnd, item.endMin);
+    result[item.id] = { col };
   }
+  finishGroup();
   return result;
 }
 
@@ -319,10 +316,10 @@ function MiniCalendar({ selectedDate, onSelect, agendamentos }) {
           <ChevronRight style={{ width: 15, height: 15 }} />
         </button>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7,1fr)', gap: 1, marginBottom: 4 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7,minmax(0,1fr))', gap: 1, marginBottom: 4 }}>
         {weekLabels.map((l, i) => <div key={i} style={{ textAlign: 'center', fontSize: 9, fontWeight: 700, color: '#9CA3AF', padding: '2px 0' }}>{l}</div>)}
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7,1fr)', gap: 1 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7,minmax(0,1fr))', gap: 1 }}>
         {days.map((d, i) => {
           if (!d) return <div key={i} />;
           const isToday = sameDay(d, today);
@@ -330,7 +327,7 @@ function MiniCalendar({ selectedDate, onSelect, agendamentos }) {
           const hasApt = daysWithApts.has(fmtDate(d));
           return (
             <button key={i} onClick={() => onSelect(new Date(d))} style={{
-              width: 28, height: 28, borderRadius: '50%', border: 'none',
+              width: '100%', maxWidth: 28, justifySelf: 'center', padding: 0, aspectRatio: '1', borderRadius: '50%', border: 'none',
               cursor: 'pointer', fontSize: 11, position: 'relative',
               fontWeight: isToday || isSelected ? 700 : 400,
               background: isToday ? '#C73B6D' : 'transparent',
@@ -736,7 +733,7 @@ function AtendimentoBlockedModal({ info, onClose, onPreencherFicha }) {
 // ═══════════════════════════════════════════════════════════════
 // ─── AgendamentoModal ─────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
-function AgendamentoModal({ onClose, date, profissional: prefillProf, hora: prefillHora, profissionais, servicosCatalogo = [], apt, prefill, onSave }) {
+function AgendamentoModal({ onClose, date, profissional: prefillProf, hora: prefillHora, profissionais, servicosCatalogo = [], apt, prefill, onSave, appointments, blocks }) {
   const isEdit = !!apt;
   const [pacientes, setPacientes] = useState([]);
   const [patientPackages, setPatientPackages] = useState([]);
@@ -980,6 +977,17 @@ function AgendamentoModal({ onClose, date, profissional: prefillProf, hora: pref
     });
   }, [packageChoice.mode, packageChoice.packageId, packagesLoading, selectedService?.preco]);
 
+  const overlapping = useMemo(() => {
+    if (!form.profissional || !form.data || !form.hora) return [];
+    const start = timeToMinutes(form.hora);
+    const end = start + Number(form.duracao);
+    return [...appointments, ...blocks].filter((entry) =>
+      entry.id !== apt?.id && entry.data === form.data && entry.profissional === form.profissional
+      && !['cancelado', 'falta', 'cliente_faltou'].includes(entry.status)
+      && timeToMinutes(entry.hora) < end && timeToMinutes(entry.horaFim) > start
+    );
+  }, [appointments, blocks, apt, form.profissional, form.data, form.hora, form.duracao]);
+
   const canSave = form.paciente && form.profissional && form.servico && form.hora && form.data
     && !packagesLoading && packageChoice.mode !== 'choose';
 
@@ -1118,7 +1126,7 @@ function AgendamentoModal({ onClose, date, profissional: prefillProf, hora: pref
           </div>
 
           {/* Data + Hora + Duração */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10, marginBottom: 14 }}>
+          <div className="agenda-date-fields" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10, marginBottom: 14 }}>
             <div>
               <label style={labelSt}><span style={{ display: 'flex', alignItems: 'center', gap: 5 }}><Calendar style={{ width: 12, height: 12, color: '#C73B6D' }} />Data *</span></label>
               <input type="date" value={form.data} onChange={e => set('data', e.target.value)} style={inputSt} />
@@ -1131,7 +1139,7 @@ function AgendamentoModal({ onClose, date, profissional: prefillProf, hora: pref
             <div>
               <label style={labelSt}>Duração (min)</label>
               <select value={form.duracao} onChange={e => set('duracao', e.target.value)} style={inputSt}>
-                {[15, 20, 30, 45, 60, 75, 90, 120, 150, 180].map(d => <option key={d} value={d}>{d} min</option>)}
+                {[...new Set([10, 15, 20, 30, 40, 45, 60, 75, 90, 120, 150, 180, Number(form.duracao)])].filter(d => d > 0).sort((a, b) => a - b).map(d => <option key={d} value={d}>{d} min</option>)}
               </select>
             </div>
           </div>
@@ -1139,6 +1147,17 @@ function AgendamentoModal({ onClose, date, profissional: prefillProf, hora: pref
           {form.hora && form.duracao && (
             <div style={{ marginBottom: 14, padding: '7px 12px', borderRadius: 10, background: '#F0FDF4', border: '1px solid #BBF7D0', display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, color: '#065F46' }}>
               <CheckCircle style={{ width: 13, height: 13 }} />Término previsto: <strong>{form.horaFim}</strong>
+            </div>
+          )}
+
+          {overlapping.length > 0 && (
+            <div className="agenda-overlap" role="status">
+              <strong>{form.profissional} já tem horário reservado nesse intervalo</strong>
+              {overlapping.map((entry) => (
+                <div key={entry.id}>
+                  {entry.hora}–{entry.horaFim} · {entry.servico || entry.tipo || 'Ausência'}
+                </div>
+              ))}
             </div>
           )}
 
@@ -1161,7 +1180,7 @@ function AgendamentoModal({ onClose, date, profissional: prefillProf, hora: pref
             <label style={labelSt}><span style={{ display: 'flex', alignItems: 'center', gap: 5 }}><Scissors style={{ width: 12, height: 12, color: '#C73B6D' }} />Profissional *</span></label>
             {!form.servico ? (
               <div style={{ padding: '10px 12px', borderRadius: 10, border: '1.5px dashed #E5E7EB', color: '#9CA3AF', fontSize: 13, display: 'flex', alignItems: 'center', gap: 7 }}>
-                <AlertCircle style={{ width: 14, height: 14 }} />Selecione o serviço primeiro
+                <AlertCircle style={{ width: 14, height: 14 }} />{form.profissional ? form.profissional + ' · Escolha o serviço' : 'Selecione o serviço primeiro'}
               </div>
             ) : compatibleProfessionals.length === 0 ? (
               <div style={{ padding: '10px 12px', borderRadius: 10, border: '1.5px dashed #FCA5A5', color: '#EF4444', fontSize: 13, background: '#FFF5F5' }}>Nenhum profissional está vinculado a este serviço.</div>
@@ -1321,9 +1340,7 @@ function AgendamentoModal({ onClose, date, profissional: prefillProf, hora: pref
 // ═══════════════════════════════════════════════════════════════
 // ─── DayStats ─────────────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
-function DayStats({ agendamentos, date }) {
-  const dateStr = fmtDate(date);
-  const apts = agendamentos.filter(a => a.data === dateStr);
+function DayStats({ apts, weekly }) {
   const total = apts.length;
 
   const conf = apts.filter(a => a.status === 'confirmado').length;
@@ -1353,7 +1370,7 @@ function DayStats({ agendamentos, date }) {
 
   return (
     <div style={{ background: '#fff', borderRadius: 16, padding: 14, border: '1px solid #F0EBE6', boxShadow: '0 1px 4px rgba(0,0,0,0.04)', display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 1, color: '#9CA3AF', marginBottom: 2, textTransform: 'uppercase' }}>Resumo do Dia</div>
+      <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 1, color: '#9CA3AF', marginBottom: 2, textTransform: 'uppercase' }}>{weekly ? 'Resumo da semana' : 'Resumo do dia'}</div>
       
       {/* Total Card Hero */}
       <div style={{ background: 'linear-gradient(135deg, #FDF4F7, #FFF5F8)', borderRadius: 12, padding: '10px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -1413,7 +1430,7 @@ function BlockCard({ blq, onClick, col, totalCols }) {
   const cfg = BLOQUEIO_TIPOS[blq.tipo] || BLOQUEIO_TIPOS.outro;
   const Icon = cfg.icon;
   const w = totalCols > 1 ? `${100 / totalCols}%` : '100%';
-  const left = totalCols > 1 ? `${(col / totalCols) * 100}%` : '0';
+  const left = totalCols > 1 ? `${(col / totalCols) * 100}%` : '0px';
 
   return (
     <div onClick={e => { e.stopPropagation(); onClick(blq); }}
@@ -1446,13 +1463,16 @@ function BlockCard({ blq, onClick, col, totalCols }) {
 // ═══════════════════════════════════════════════════════════════
 // ─── AppointmentCard ──────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
-function AppointmentCard({ apt, prof, onClick, col, totalCols }) {
+function AppointmentCard({ apt, weekly, onClick, col, totalCols }) {
   const st = STATUS_CONFIG[apt.status] || STATUS_CONFIG.aguardando_confirmacao;
   const w = totalCols > 1 ? `${100 / totalCols}%` : '100%';
-  const left = totalCols > 1 ? `${(col / totalCols) * 100}%` : '0';
+  const left = totalCols > 1 ? `${(col / totalCols) * 100}%` : '0px';
 
   return (
-    <div onClick={e => { e.stopPropagation(); onClick(apt); }}
+    <div className="agenda-appointment"
+      data-compact={weekly && totalCols > 1}
+      title={[apt.hora + '–' + apt.horaFim, apt.paciente, apt.servico, apt.profissional, st.label].join(' · ')}
+      onClick={e => { e.stopPropagation(); onClick(apt); }}
       style={{
         position: 'absolute',
         left: `calc(${left} + 2px)`,
@@ -1461,7 +1481,7 @@ function AppointmentCard({ apt, prof, onClick, col, totalCols }) {
         background: st.bg,
         border: `1.5px solid ${st.border}`,
         borderLeft: `3px solid ${st.color}`,
-        borderRadius: 6, padding: '3px 6px',
+        borderRadius: 6, padding: weekly ? '1px 2px' : apt.duracao <= 15 ? '1px 4px' : '3px 6px',
         cursor: 'pointer', overflow: 'hidden',
         transition: 'transform 0.1s, box-shadow 0.1s',
         zIndex: 10,
@@ -1471,18 +1491,18 @@ function AppointmentCard({ apt, prof, onClick, col, totalCols }) {
       onMouseLeave={e => { e.currentTarget.style.transform = 'scale(1)'; e.currentTarget.style.boxShadow = 'none'; }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
         <div style={{ fontSize: 11, fontWeight: 700, color: st.color, lineHeight: 1.2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1 }}>
-          {apt.paciente}
+          <span className="agenda-start-time">{apt.hora}</span> {apt.paciente}{apt.duracao <= 15 && ' · ' + apt.servico}
         </div>
-        {apt.fixo && (
+        {apt.fixo && !(weekly && totalCols > 1) && (
           <div title="Cliente Fixo" style={{ width: 14, height: 14, borderRadius: '50%', background: '#3B82F6', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
             <Repeat2 style={{ width: 8, height: 8, color: '#fff' }} />
           </div>
         )}
       </div>
-      <div style={{ fontSize: 10, color: `${st.color}cc`, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{apt.servico}</div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 3, marginTop: 1 }}>
+      {apt.duracao > 15 && <div style={{ fontSize: 11, color: '#475569', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{apt.servico}</div>}
+      <div style={{ display: apt.duracao < 25 ? 'none' : 'flex', alignItems: 'center', gap: 3, marginTop: 1 }}>
         <span style={{ width: 5, height: 5, borderRadius: '50%', background: st.dot, flexShrink: 0 }} />
-        <span style={{ fontSize: 9, color: '#9CA3AF', fontWeight: 600 }}>{apt.hora}–{apt.horaFim}</span>
+        <span style={{ fontSize: 10, color: '#475569', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Até {apt.horaFim}{weekly ? ' · ' + apt.profissional : ''}</span>
       </div>
     </div>
   );
@@ -1499,6 +1519,8 @@ export default function Agenda() {
   const [agendamentos, setAgendamentos] = useState([]);
   const [bloqueios, setBloqueios] = useState([]);
   const [viewMode, setViewMode] = useState('day');
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [professionalFilter, setProfessionalFilter] = useState('');
 
   // Modals
   const [formModal, setFormModal] = useState({ open: false, apt: null, prefillProf: '', prefillHora: '', prefill: null });
@@ -1792,13 +1814,21 @@ export default function Agenda() {
     return selectedDate.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   }, [selectedDate, viewMode, weekDays]);
 
-  const aptsDodia = useMemo(() => agendamentos.filter(a => a.data === fmtDate(selectedDate)), [agendamentos, selectedDate]);
-  const blqDodia = useMemo(() => bloqueios.filter(b => b.data === fmtDate(selectedDate)), [bloqueios, selectedDate]);
+  const selectedKey = fmtDate(selectedDate);
+  const visibleAppointments = useMemo(() => professionalFilter
+    ? agendamentos.filter((apt) => apt.profissional === professionalFilter)
+    : agendamentos, [agendamentos, professionalFilter]);
+  const visibleBlocks = useMemo(() => professionalFilter
+    ? bloqueios.filter((block) => block.profissional === professionalFilter)
+    : bloqueios, [bloqueios, professionalFilter]);
+  const aptsDodia = useMemo(() => visibleAppointments.filter(a => a.data === selectedKey), [visibleAppointments, selectedKey]);
+  const blqDodia = useMemo(() => visibleBlocks.filter(b => b.data === selectedKey), [visibleBlocks, selectedKey]);
 
   // Colunas do modo dia: equipe atual + profissionais fora da equipe que têm itens no dia
   // (garante que agendamentos antigos nunca fiquem invisíveis)
   const dayColumns = useMemo(() => {
     if (viewMode !== 'day') return weekDays;
+    if (professionalFilter) return profissionais.filter((p) => p.nome === professionalFilter);
     const known = new Set(profissionais.map(p => p.nome));
     const extras = [...new Set([
       ...aptsDodia.map(a => a.profissional),
@@ -1808,17 +1838,42 @@ export default function Agenda() {
       ...profissionais,
       ...extras.map(n => ({ id: 'ext_' + n, nome: n, cargo: 'Fora da equipe', cor: '#9CA3AF' })),
     ];
-  }, [viewMode, profissionais, weekDays, aptsDodia, blqDodia]);
+  }, [viewMode, profissionais, professionalFilter, weekDays, aptsDodia, blqDodia]);
 
-  // Posição no grid
-  function itemPos(item) {
-    const startMins = timeToMinutes(item.hora) - HOUR_START * 60;
-    const endMins = timeToMinutes(item.horaFim || calcEndTime(item.hora, item.duracao || 60)) - HOUR_START * 60;
-    return { top: Math.max(0, startMins * PX_PER_MIN), height: Math.max(18, (endMins - startMins) * PX_PER_MIN) };
+  const columns = useMemo(() => dayColumns.map((item) => {
+    const daily = viewMode === 'day';
+    const key = daily ? item.nome : fmtDate(item);
+    const appointments = daily
+      ? aptsDodia.filter((apt) => apt.profissional === key)
+      : visibleAppointments.filter((apt) => apt.data === key);
+    const blocks = daily
+      ? blqDodia.filter((block) => block.profissional === key)
+      : visibleBlocks.filter((block) => block.data === key);
+    const items = [...appointments, ...blocks].sort((a, b) => timeToMinutes(a.hora) - timeToMinutes(b.hora));
+    const layout = computeColLayout(items);
+    return { item, key, appointments, blocks, items, layout };
+  }), [dayColumns, viewMode, aptsDodia, blqDodia, visibleAppointments, visibleBlocks]);
+
+  const gridItems = columns.flatMap((column) => column.items);
+  const firstHour = Math.min(HOUR_START, ...gridItems.map((entry) => Math.floor(timeToMinutes(entry.hora) / 60)));
+  const lastHour = Math.max(HOUR_END, ...gridItems.map((entry) => Math.ceil(timeToMinutes(entry.horaFim) / 60)));
+  const gridHeight = (lastHour - firstHour) * SLOT_HEIGHT;
+  // A quantidade de encaixes altera apenas as faixas dentro da coluna.
+  const gridTemplateColumns = columns.length ? `64px repeat(${columns.length}, minmax(0, 1fr))` : '64px';
+  const gridWidth = viewMode === 'day' ? 64 + columns.length * 180 : 0;
+  const slotGutter = viewMode === 'day' ? 24 : 16;
+  const today = new Date();
+
+  function showDay(date) {
+    setSelectedDate(date);
+    setViewMode('day');
   }
 
-  const gridHeight = (HOUR_END - HOUR_START) * SLOT_HEIGHT;
-  const today = new Date();
+  function itemPos(item) {
+    const start = timeToMinutes(item.hora);
+    const end = timeToMinutes(item.horaFim);
+    return { top: (start - firstHour * 60) * PX_PER_MIN, height: Math.max(18, (end - start) * PX_PER_MIN) };
+  }
 
   // Para cada coluna, calcula layout side-by-side
   function computeColLayout(colItems) {
@@ -1832,13 +1887,14 @@ export default function Agenda() {
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 40px)', gap: 0 }}>
+    <div className="agenda-page">
 
       {/* Modals */}
       {formModal.open && (
         <AgendamentoModal onClose={() => setFormModal({ open: false, apt: null, prefillProf: '', prefillHora: '', prefill: null })}
           date={selectedDate} profissional={formModal.prefillProf} hora={formModal.prefillHora}
           profissionais={profissionais} servicosCatalogo={todosServicos} apt={formModal.apt} prefill={formModal.prefill}
+          appointments={agendamentos} blocks={bloqueios}
           onSave={handleSave} onOpenTablet={handleOpenTabletMode} />
       )}
       {detailModal.open && detailModal.apt && (
@@ -1881,7 +1937,7 @@ export default function Agenda() {
       )}
 
       {/* Top Nav */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, gap: 12 }}>
+      <div className="agenda-toolbar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, gap: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <div style={{ width: 34, height: 34, borderRadius: 10, background: 'linear-gradient(135deg,#C73B6D,#9B2C50)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <CalendarCheck style={{ width: 16, height: 16, color: '#fff' }} />
@@ -1892,24 +1948,29 @@ export default function Agenda() {
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button onClick={() => navigateDate(-1)} style={{ background: '#fff', border: '1px solid #E5E7EB', borderRadius: 8, cursor: 'pointer', padding: '6px 10px', display: 'flex' }}>
+          <button className="agenda-calendar-toggle" type="button" aria-expanded={calendarOpen} onClick={() => setCalendarOpen(!calendarOpen)}>Calendário</button>
+          <select className="agenda-filter" aria-label="Filtrar por profissional" value={professionalFilter} onChange={(event) => setProfessionalFilter(event.target.value)}>
+            <option value="">Toda a equipe</option>
+            {profissionais.map((person) => <option key={person.id || person.nome} value={person.nome}>{person.nome}</option>)}
+          </select>
+          <button aria-label="Período anterior" onClick={() => navigateDate(-1)} style={{ background: '#fff', border: '1px solid #E5E7EB', borderRadius: 8, cursor: 'pointer', padding: '6px 10px', display: 'flex' }}>
             <ChevronLeft style={{ width: 16, height: 16, color: '#6B7280' }} />
           </button>
           <button onClick={() => setSelectedDate(new Date())} style={{ background: sameDay(selectedDate, today) ? '#C73B6D' : '#fff', color: sameDay(selectedDate, today) ? '#fff' : '#374151', border: '1px solid #E5E7EB', borderRadius: 8, padding: '6px 14px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>Hoje</button>
-          <button onClick={() => navigateDate(1)} style={{ background: '#fff', border: '1px solid #E5E7EB', borderRadius: 8, cursor: 'pointer', padding: '6px 10px', display: 'flex' }}>
+          <button aria-label="Próximo período" onClick={() => navigateDate(1)} style={{ background: '#fff', border: '1px solid #E5E7EB', borderRadius: 8, cursor: 'pointer', padding: '6px 10px', display: 'flex' }}>
             <ChevronRight style={{ width: 16, height: 16, color: '#6B7280' }} />
           </button>
           {/* View toggle */}
           <div style={{ display: 'flex', background: '#F3F4F6', borderRadius: 8, padding: 3 }}>
             {[{ k: 'day', icon: List, label: 'Dia' }, { k: 'week', icon: Grid, label: 'Semana' }].map(({ k, icon: Icon, label }) => (
-              <button key={k} onClick={() => setViewMode(k)} style={{ padding: '5px 12px', borderRadius: 6, border: 'none', background: viewMode === k ? '#fff' : 'transparent', color: viewMode === k ? '#1F2937' : '#9CA3AF', fontSize: 12, fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, boxShadow: viewMode === k ? '0 1px 4px rgba(0,0,0,0.1)' : 'none', transition: 'all 0.12s' }}>
+              <button key={k} aria-pressed={viewMode === k} onClick={() => setViewMode(k)} style={{ padding: '5px 12px', borderRadius: 6, border: 'none', background: viewMode === k ? '#9B2C50' : 'transparent', color: viewMode === k ? '#fff' : '#4B5563', fontSize: 12, fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, boxShadow: viewMode === k ? '0 1px 4px rgba(0,0,0,0.1)' : 'none', transition: 'all 0.12s' }}>
                 <Icon style={{ width: 13, height: 13 }} />{label}
               </button>
             ))}
           </div>
           {/* Bloquear Horário */}
           {canEdit('agenda') && (
-          <button onClick={() => openBloqueio()} style={{ background: '#F3F4F6', color: '#374151', border: '1px solid #E5E7EB', borderRadius: 10, padding: '8px 14px', fontSize: 13, fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5, transition: 'all 0.12s' }}
+          <button onClick={() => openBloqueio(professionalFilter)} style={{ background: '#F3F4F6', color: '#374151', border: '1px solid #E5E7EB', borderRadius: 10, padding: '8px 14px', fontSize: 13, fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5, transition: 'all 0.12s' }}
             onMouseEnter={e => { e.currentTarget.style.background = '#E5E7EB'; }}
             onMouseLeave={e => { e.currentTarget.style.background = '#F3F4F6'; }}>
             <Ban style={{ width: 14, height: 14 }} />Ausência
@@ -1917,7 +1978,7 @@ export default function Agenda() {
           )}
           {/* Novo Agendamento */}
           {canEdit('agenda') && (
-          <button onClick={() => openNew()} style={{ background: 'linear-gradient(135deg,#C73B6D,#9B2C50)', color: '#fff', border: 'none', borderRadius: 10, padding: '8px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, boxShadow: '0 3px 10px rgba(199,59,109,0.35)', transition: 'transform 0.12s,box-shadow 0.12s' }}
+          <button onClick={() => openNew(professionalFilter)} style={{ background: 'linear-gradient(135deg,#C73B6D,#9B2C50)', color: '#fff', border: 'none', borderRadius: 10, padding: '8px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, boxShadow: '0 3px 10px rgba(199,59,109,0.35)', transition: 'transform 0.12s,box-shadow 0.12s' }}
             onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = '0 6px 18px rgba(199,59,109,0.45)'; }}
             onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = '0 3px 10px rgba(199,59,109,0.35)'; }}>
             <Plus style={{ width: 15, height: 15 }} />Novo Agendamento
@@ -1930,11 +1991,11 @@ export default function Agenda() {
       <div style={{ display: 'flex', gap: 12, flex: 1, minHeight: 0 }}>
 
         {/* Sidebar */}
-        <div style={{ width: 220, display: 'flex', flexDirection: 'column', gap: 10, flexShrink: 0, overflowY: 'auto' }}>
-          <MiniCalendar selectedDate={selectedDate} onSelect={setSelectedDate} agendamentos={agendamentos} />
+        <div className="agenda-side" data-open={calendarOpen} style={{ width: 220, display: 'flex', flexDirection: 'column', gap: 10, flexShrink: 0, overflowY: 'auto' }}>
+          <MiniCalendar selectedDate={selectedDate} onSelect={(day) => { setSelectedDate(day); setCalendarOpen(false); }} agendamentos={visibleAppointments} />
           
           {/* Stats */}
-          <DayStats agendamentos={agendamentos} date={selectedDate} />
+          <DayStats apts={columns.flatMap((column) => column.appointments)} weekly={viewMode === 'week'} />
 
 
 
@@ -1952,22 +2013,21 @@ export default function Agenda() {
         </div>
 
         {/* Grid */}
-        <div style={{ flex: 1, background: '#fff', borderRadius: 16, border: '1px solid #F0EBE6', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
+        <div className="agenda-grid" data-view={viewMode} key={viewMode + professionalFilter}>
+          <div className="agenda-timeline" style={{ minWidth: gridWidth }}>
 
           {/* Header colunas */}
-          <div style={{ display: 'flex', borderBottom: '2px solid #F0EBE6', background: '#FAFAFA', flexShrink: 0 }}>
+          <div className="agenda-head" style={{ display: 'grid', gridTemplateColumns, borderBottom: '2px solid #F0EBE6', background: '#FAFAFA', flexShrink: 0 }}>
             <div style={{ width: 64, flexShrink: 0 }} />
-            {dayColumns.map((item, i) => {
+            {columns.map(({ item, appointments }, i) => {
               if (viewMode === 'day') {
                 const p = item;
-                const cnt = aptsDodia.filter(a => a.profissional === p.nome).length;
-                const blqCnt = blqDodia.filter(b => b.profissional === p.nome).length;
                 return (
-                  <div key={p.nome} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '10px 6px', borderLeft: i > 0 ? '1px solid #F0EBE6' : 'none', cursor: 'pointer', transition: 'background 0.12s' }}
+                  <div key={p.nome} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '10px 6px', borderLeft: i > 0 ? '1px solid #F0EBE6' : 'none', cursor: 'pointer', transition: 'background 0.12s' }}
                     onClick={() => openNew(p.nome, '')}
                     onMouseEnter={e => e.currentTarget.style.background = '#FDF8F5'}
                     onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
-                    <div style={{ width: 68, height: 68, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, fontWeight: 700, marginBottom: 6, position: 'relative' }}>
+                    <div style={{ width: 44, height: 44, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, fontWeight: 700, marginBottom: 6, position: 'relative' }}>
                       <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#9CA3AF', zIndex: 0 }}>{p.nome.charAt(0)}</span>
                       <img 
                         src={p.fotoBase64 || `/${p.nome.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()}.png`} 
@@ -1984,29 +2044,30 @@ export default function Agenda() {
                 const d = item;
                 const isT = sameDay(d, today);
                 const isSel = sameDay(d, selectedDate);
-                const cnt = agendamentos.filter(a => a.data === fmtDate(d)).length;
+                const cnt = appointments.length;
                 return (
-                  <div key={fmtDate(d)} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '8px 5px', borderLeft: i > 0 ? '1px solid #F0EBE6' : 'none', cursor: 'pointer', background: isSel ? '#FDF4F7' : 'transparent', transition: 'background 0.12s' }}
-                    onClick={() => { setSelectedDate(new Date(d)); setViewMode('day'); }}>
-                    <div style={{ fontSize: 9, fontWeight: 600, color: '#9CA3AF', textTransform: 'uppercase' }}>{d.toLocaleDateString('pt-BR', { weekday: 'short' })}</div>
-                    <div style={{ width: 28, height: 28, borderRadius: '50%', marginTop: 3, background: isT ? '#C73B6D' : isSel ? '#FDF4F7' : 'transparent', border: isSel && !isT ? '2px solid #C73B6D' : 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: isT ? '#fff' : isSel ? '#C73B6D' : '#374151' }}>
+                  <button key={fmtDate(d)} type="button" aria-label={`Abrir dia ${d.toLocaleDateString('pt-BR')}, ${cnt} horários`}
+                    style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '6px 2px', border: 0, borderLeft: i > 0 ? '1px solid #F0EBE6' : 'none', cursor: 'pointer', background: isSel ? '#FDF4F7' : 'transparent', transition: 'background 0.12s' }}
+                    onClick={() => showDay(d)}>
+                    <span style={{ fontSize: 11, fontWeight: 600, color: '#6B7280', textTransform: 'uppercase' }}>{d.toLocaleDateString('pt-BR', { weekday: 'short' })}</span>
+                    <span style={{ width: 28, height: 28, borderRadius: '50%', marginTop: 3, background: isT ? '#C73B6D' : isSel ? '#FDF4F7' : 'transparent', border: isSel && !isT ? '2px solid #C73B6D' : 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: isT ? '#fff' : isSel ? '#C73B6D' : '#374151' }}>
                       {d.getDate()}
-                    </div>
-                    {cnt > 0 && <span style={{ marginTop: 2, width: 5, height: 5, borderRadius: '50%', background: '#C73B6D' }} />}
-                  </div>
+                    </span>
+                    <span style={{ fontSize: 11, color: '#704B42' }}>{cnt} {cnt === 1 ? 'horário' : 'horários'}</span>
+                  </button>
                 );
               }
             })}
           </div>
 
           {/* Time Grid */}
-          <div style={{ flex: 1, overflowY: 'auto', position: 'relative' }}>
-            <div style={{ position: 'relative', minHeight: (gridHeight + 32) + 'px', display: 'flex', paddingBottom: 32 }}>
+          <div style={{ paddingTop: 10 }}>
+            <div style={{ position: 'relative', height: gridHeight + 30, display: 'grid', gridTemplateColumns }}>
 
               {/* Coluna de horas */}
-              <div style={{ width: 64, flexShrink: 0, position: 'relative', background: '#FAFAFA', borderRight: '1px solid #F0EBE6' }}>
-                {Array.from({ length: HOUR_END - HOUR_START + 1 }, (_, i) => {
-                  const h = HOUR_START + i;
+              <div style={{ width: 64, flexShrink: 0, position: 'sticky', left: 0, zIndex: 12, background: '#FAFAFA', borderRight: '1px solid #F0EBE6' }}>
+                {Array.from({ length: lastHour - firstHour + 1 }, (_, i) => {
+                  const h = firstHour + i;
                   const top = i * SLOT_HEIGHT;
                   return (
                     <div key={h} style={{ position: 'absolute', top: top - 7, left: 0, width: 64, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', paddingRight: 10 }}>
@@ -2017,61 +2078,39 @@ export default function Agenda() {
               </div>
 
               {/* Colunas das profissionais */}
-              {dayColumns.map((item, colIdx) => {
-                const key = viewMode === 'day' ? item.nome : fmtDate(item);
-                const colApts = viewMode === 'day'
-                  ? aptsDodia.filter(a => a.profissional === item.nome)
-                  : agendamentos.filter(a => a.data === fmtDate(item));
-                const colBlqs = viewMode === 'day'
-                  ? blqDodia.filter(b => b.profissional === item.nome)
-                  : bloqueios.filter(b => b.data === fmtDate(item));
-                const colColor = viewMode === 'day' ? item.cor : '#C73B6D';
-
-                // Computar layout side-by-side para apts e bloqueios juntos
-                const allItems = [
-                  ...colApts.map(a => ({ ...a, _kind: 'apt' })),
-                  ...colBlqs.map(b => ({ ...b, _kind: 'blq' })),
-                ];
-                const layout = computeColLayout(allItems);
-
+              {columns.map(({ item, key, appointments: colApts, blocks: colBlqs, layout }, colIdx) => {
                 return (
-                  <div key={key} style={{ flex: 1, position: 'relative', borderLeft: colIdx > 0 ? '1px solid #F0EBE6' : 'none' }}>
+                  <div key={key} className="agenda-column" style={{ position: 'relative', borderLeft: colIdx > 0 ? '1px solid #F0EBE6' : 'none' }}>
                     {/* Linhas de hora — sem gap entre elas */}
-                    {Array.from({ length: HOUR_END - HOUR_START + 1 }, (_, i) => (
-                      <div key={i} style={{ position: 'absolute', top: i * SLOT_HEIGHT, left: 0, right: 0, height: SLOT_HEIGHT, borderTop: `1px solid ${i === 0 ? 'transparent' : '#F0EBE6'}`, zIndex: 0 }}>
-                        <div style={{ position: 'absolute', top: SLOT_HEIGHT / 2, left: 0, right: 0, borderTop: '1px dashed #F3F4F6' }} />
+                    {Array.from({ length: lastHour - firstHour + 1 }, (_, i) => (
+                      <div key={i} style={{ position: 'absolute', top: i * SLOT_HEIGHT, left: 0, right: 0, height: i === lastHour - firstHour ? 30 : SLOT_HEIGHT, borderTop: `1px solid ${i === 0 ? 'transparent' : '#F0EBE6'}`, zIndex: 0 }}>
+                        <div style={{ position: 'absolute', display: i === lastHour - firstHour ? 'none' : 'block', top: SLOT_HEIGHT / 2, left: 0, right: 0, borderTop: '1px dashed #F3F4F6' }} />
                       </div>
                     ))}
 
-                    {/* Zona clicável */}
-                    <div style={{ position: 'absolute', inset: 0, zIndex: 1 }}
-                      onClick={(e) => {
-                        if (viewMode === 'day') {
-                          const rect = e.currentTarget.getBoundingClientRect();
-                          const clickY = e.clientY - rect.top;
-                          const hourIndex = Math.floor(clickY / SLOT_HEIGHT);
-                          const minutesFraction = clickY % SLOT_HEIGHT;
-                          let clickedHour = HOUR_START + hourIndex;
-                          let clickedMinute = minutesFraction >= SLOT_HEIGHT / 2 ? 30 : 0;
-                          if (clickedHour >= HOUR_END) {
-                            clickedHour = HOUR_END;
-                            clickedMinute = 0;
-                          }
-                          const timeString = `${String(clickedHour).padStart(2, '0')}:${String(clickedMinute).padStart(2, '0')}`;
-                          openNew(item.nome, timeString);
-                        } else {
-                          setSelectedDate(new Date(item));
-                          setViewMode('day');
-                        }
-                      }}
-                    />
+                    <div className="agenda-slots">
+                      {Array.from({ length: (lastHour - firstHour) * 4 + 1 }, (_, index) => {
+                        const time = minutesToTime(firstHour * 60 + index * 15);
+                        const daily = viewMode === 'day';
+                        const professional = daily ? item.nome : professionalFilter;
+                        const date = daily ? selectedKey : key;
+                        const label = ['Agendar', professional, date.split('-').reverse().join('/'), time].filter(Boolean).join(' ');
+                        return (
+                          <button key={time} type="button" title={label} aria-label={label}
+                            style={{ height: SLOT_HEIGHT / 4 }}
+                            onClick={() => openNew(professional, time, { date })}>
+                            <span>{time}</span>+
+                          </button>
+                        );
+                      })}
+                    </div>
 
                     {/* Bloqueios */}
                     {colBlqs.map(blq => {
                       const { top, height } = itemPos(blq);
                       const lay = layout[blq.id] || { col: 0, totalCols: 1 };
                       return (
-                        <div key={blq.id} style={{ position: 'absolute', top, left: 0, right: 0, height, zIndex: 4, pointerEvents: 'none' }}>
+                        <div key={blq.id} style={{ position: 'absolute', top, left: 0, right: slotGutter, height, zIndex: 4, pointerEvents: 'none' }}>
                           <BlockCard blq={blq} onClick={() => openBloqueio(blq.profissional, blq.hora, blq)} col={lay.col} totalCols={lay.totalCols} />
                         </div>
                       );
@@ -2081,10 +2120,9 @@ export default function Agenda() {
                     {colApts.map(apt => {
                       const { top, height } = itemPos(apt);
                       const lay = layout[apt.id] || { col: 0, totalCols: 1 };
-                      const profItem = viewMode === 'day' ? item : profissionais.find(p => p.nome === apt.profissional);
                       return (
-                        <div key={apt.id} style={{ position: 'absolute', top, left: 0, right: 0, height, zIndex: 5, pointerEvents: 'none' }}>
-                          <AppointmentCard apt={apt} prof={profItem} onClick={openDetail} col={lay.col} totalCols={lay.totalCols} />
+                        <div key={apt.id} style={{ position: 'absolute', top, left: 0, right: slotGutter, height, zIndex: 5, pointerEvents: 'none' }}>
+                          <AppointmentCard apt={apt} weekly={viewMode === 'week'} onClick={openDetail} col={lay.col} totalCols={lay.totalCols} />
                         </div>
                       );
                     })}
@@ -2093,6 +2131,39 @@ export default function Agenda() {
               })}
             </div>
           </div>
+          </div>
+          {viewMode === 'week' && (
+            <div className="agenda-week-list">
+              {columns.map(({ key, item: date, items }) => (
+                <section key={key}>
+                  <div className="agenda-week-list-header">
+                    <button type="button" onClick={() => showDay(date)}>
+                      {date.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' })}
+                      <ChevronRight size={15} />
+                    </button>
+                    {canEdit('agenda') && (
+                      <button type="button" aria-label={'Agendar em ' + date.toLocaleDateString('pt-BR')}
+                        onClick={() => openNew(professionalFilter, '', { date: key })}>
+                        <Plus size={17} />
+                      </button>
+                    )}
+                  </div>
+                  {!items.length && <p>Sem horários marcados</p>}
+                  {items.map((entry) => {
+                    const isBlock = entry.tipo != null;
+                    const status = isBlock ? 'Ausência' : STATUS_CONFIG[entry.status]?.label;
+                    return (
+                      <button className="agenda-week-entry" type="button" key={entry.id}
+                        onClick={() => isBlock ? openBloqueio(entry.profissional, entry.hora, entry) : openDetail(entry)}>
+                        <strong>{entry.hora}–{entry.horaFim} · {isBlock ? entry.tipo : entry.paciente}</strong>
+                        <span>{[entry.servico, entry.profissional, status].filter(Boolean).join(' · ')}</span>
+                      </button>
+                    );
+                  })}
+                </section>
+              ))}
+            </div>
+          )}
         </div>
 
         <WaitlistPanel
