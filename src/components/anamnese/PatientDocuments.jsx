@@ -1,5 +1,8 @@
 /* eslint-disable react/prop-types */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { historico, prefix } from './historicoTermos';
+import Massoterapia, { registrosMassoterapia } from './Massoterapia';
+import Criolipolise, { registrosCrio } from './Criolipolise';
 import {
   AlertTriangle,
   ChevronRight,
@@ -227,10 +230,36 @@ function ViewDialog({ document, patient, canEdit, onClose, onSign, onRevoke, onD
   );
 }
 
-function CreateDialog({ patient, onClose, onCreated }) {
+function DocumentPicker({ patient, onSelect, onClose }) {
+  const options = [
+    ...(import.meta.env.DEV ? [{ id: 'toxin', label: 'Toxina botulínica' }] : []),
+    ...(import.meta.env.DEV ? [{ id: 'crio', label: 'Criolipólise' }] : []),
+    ...(import.meta.env.DEV ? [{ id: 'massage', label: 'Contrato de massoterapia' }] : []),
+    ...(import.meta.env.DEV ? [] : PATIENT_DOCUMENT_TYPES),
+  ];
+  return (
+    <div style={overlayStyle}>
+      <div role="dialog" aria-modal="true" aria-label="Selecione o tipo de documento"
+        style={{ ...dialogStyle, maxWidth: 410, padding: 22, gap: 10, overflowY: 'auto' }}>
+        <strong style={{ fontSize: 18 }}>Selecione o tipo de documento</strong>
+        <span style={{ fontSize: 13, color: '#705D56', marginBottom: 6 }}>{patient.nome}</span>
+        {options.map((option) => (
+          <button key={option.id} type="button" onClick={() => onSelect(option.id)}
+            style={{ ...secondaryButtonStyle, padding: 14, fontSize: 13, textAlign: 'left', justifyContent: 'space-between', background: '#FAF9F8' }}>
+            {option.label}
+            <ChevronRight size={16} />
+          </button>
+        ))}
+        <button type="button" onClick={onClose} style={{ ...secondaryButtonStyle, justifyContent: 'center', fontSize: 13 }}>Cancelar</button>
+      </div>
+    </div>
+  );
+}
+
+function CreateDialog({ patient, initialType, onClose, onCreated }) {
   const [draft, setDraft] = useState({
     clientId: patient.id,
-    type: 'procedure_consent',
+    type: initialType,
     procedureName: '',
     professionalName: '',
     imageScopes: [],
@@ -291,15 +320,11 @@ function CreateDialog({ patient, onClose, onCreated }) {
   return (
     <div style={overlayStyle}>
       <div style={{ ...dialogStyle, maxWidth: 780 }}>
-        <DialogHeader icon={Plus} title="Novo documento" subtitle={patient.nome} onClose={onClose} />
+        <DialogHeader icon={Plus} title={typeInfo.label} subtitle={patient.nome} onClose={onClose} />
         <div style={{ padding: 22, overflowY: 'auto', flex: 1 }}>
           {error && <div style={errorStyle}><AlertTriangle size={15} /> {error}</div>}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <div style={{ gridColumn: '1 / -1' }}>
-              <label style={labelStyle}>Tipo de documento *</label>
-              <select value={draft.type} onChange={(event) => set('type', event.target.value, true)} style={inputStyle}>
-                {PATIENT_DOCUMENT_TYPES.map((type) => <option key={type.id} value={type.id}>{type.label}</option>)}
-              </select>
               <div style={{ marginTop: 5, fontSize: 10.5, color: '#8C7A73' }}>{typeInfo.description}</div>
             </div>
             {typeInfo.requiresProcedure && (
@@ -373,11 +398,22 @@ export default function PatientDocuments({ pacientes, loadingPatients, canEdit }
   const [loadError, setLoadError] = useState('');
   const [search, setSearch] = useState('');
   const [selectedPatient, setSelectedPatient] = useState(null);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(null);
+  const [registroId, setRegistroId] = useState(null);
+  const crios = useMemo(() => import.meta.env.DEV && canEdit && selectedPatient && !creating
+    ? registrosCrio(selectedPatient.id) : [], [selectedPatient, creating, canEdit]);
+  const contratos = useMemo(() => import.meta.env.DEV && canEdit && selectedPatient && !creating
+    ? registrosMassoterapia(selectedPatient.id, true) : [], [selectedPatient, creating, canEdit]);
+  const termosLocais = useMemo(() => import.meta.env.DEV && canEdit && selectedPatient && !creating
+    ? historico(selectedPatient.id) : [], [selectedPatient, creating, canEdit]);
   const [viewing, setViewing] = useState(null);
   const [signing, setSigning] = useState(null);
 
   const load = useCallback(async () => {
+    if (import.meta.env.DEV) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     const { data, error } = await fetchPatientDocuments();
     setDocuments(data || []);
@@ -396,13 +432,25 @@ export default function PatientDocuments({ pacientes, loadingPatients, canEdit }
   const selectedDocuments = useMemo(() => selectedPatient
     ? documents.filter((document) => String(document.client_id) === String(selectedPatient.id))
     : [], [documents, selectedPatient]);
-  const signedCount = documents.filter((item) => item.status === 'signed').length;
+  const contagemLocal = useMemo(() => {
+    const totais = new Map();
+    if (!import.meta.env.DEV || !canEdit || creating) return totais;
+    const ids = new Set(pacientes.map(p => String(p.id)));
+    for (const chave of Object.keys(localStorage)) {
+      const match = /^evelyn:(?:massoterapia:contrato|criolipolise):([^:]+):/.exec(chave);
+      const id = chave.startsWith(prefix) ? String(JSON.parse(localStorage.getItem(chave))?.patientId) : match?.[1];
+      if (ids.has(id)) totais.set(id, (totais.get(id) || 0) + 1);
+    }
+    return totais;
+  }, [pacientes, creating, canEdit]);
+  const signedCount = import.meta.env.DEV ? [...contagemLocal.values()].reduce((a,b) => a+b, 0)
+    : documents.filter((item) => item.status === 'signed').length;
   const pendingCount = documents.filter((item) => item.status === 'pending').length;
-  const patientsWithDocs = new Set(documents.map((item) => String(item.client_id))).size;
+  const patientsWithDocs = import.meta.env.DEV ? contagemLocal.size : new Set(documents.map((item) => String(item.client_id))).size;
 
   const onCreated = (document, signAfter) => {
     setDocuments((current) => [document, ...current]);
-    setCreating(false);
+    setCreating(null);
     if (signAfter) setSigning(document);
     else setViewing(document);
   };
@@ -459,12 +507,13 @@ export default function PatientDocuments({ pacientes, loadingPatients, canEdit }
           <div style={{ overflowY: 'auto', minHeight: 0 }}>
             {(loadingPatients || loading) ? <Loading /> : filteredPatients.map((patient) => {
               const patientDocs = documents.filter((document) => String(document.client_id) === String(patient.id));
+              const totalDocs = import.meta.env.DEV ? contagemLocal.get(String(patient.id)) || 0 : patientDocs.length;
               const pending = patientDocs.filter((document) => document.status === 'pending').length;
               const selected = selectedPatient?.id === patient.id;
               return (
                 <button key={patient.id} onClick={() => setSelectedPatient(patient)} style={{ width: '100%', border: 0, borderBottom: '1px solid #F2ECE8', background: selected ? '#FDF4F7' : '#fff', padding: '11px 12px', display: 'flex', alignItems: 'center', gap: 9, cursor: 'pointer', textAlign: 'left' }}>
                   <div style={{ width: 34, height: 34, borderRadius: '50%', display: 'grid', placeItems: 'center', color: selected ? '#A4315A' : '#846D65', background: selected ? '#F6DCE5' : '#F3EFEC', fontWeight: 800, fontSize: 12 }}>{patient.avatar || patient.nome?.charAt(0)}</div>
-                  <div style={{ minWidth: 0, flex: 1 }}><strong style={{ display: 'block', fontSize: 12, color: '#3C302C', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{patient.nome}</strong><small style={{ color: '#9A8780' }}>{patientDocs.length} documento(s){pending ? ` · ${pending} pendente(s)` : ''}</small></div>
+                  <div style={{ minWidth: 0, flex: 1 }}><strong style={{ display: 'block', fontSize: 12, color: '#3C302C', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{patient.nome}</strong><small style={{ color: '#9A8780' }}>{totalDocs} documento(s){pending ? ` · ${pending} pendente(s)` : ''}</small></div>
                   <ChevronRight size={14} color="#B5A49E" />
                 </button>
               );
@@ -479,11 +528,29 @@ export default function PatientDocuments({ pacientes, loadingPatients, canEdit }
             <>
               <div style={{ padding: '13px 15px', borderBottom: '1px solid #EEE7E2', display: 'flex', alignItems: 'center', gap: 10 }}>
                 <div style={{ flex: 1 }}><strong style={{ display: 'block', fontSize: 14, color: '#3A2F2B' }}>{selectedPatient.nome}</strong><span style={{ fontSize: 10.5, color: '#927C75' }}>{selectedPatient.telefone || 'Sem telefone'}</span></div>
-                {canEdit && <button onClick={() => setCreating(true)} style={primaryButtonStyle}><Plus size={14} /> Novo documento</button>}
+                {canEdit && <button onClick={() => setCreating('picker')} style={primaryButtonStyle}><Plus size={14} /> Novo documento</button>}
               </div>
               <div style={{ padding: 12, overflowY: 'auto', minHeight: 0 }}>
-                {selectedDocuments.length === 0 ? (
-                  <div style={emptyStyle}><FileSignature size={34} /><strong>Nenhum documento criado</strong><span>Crie somente o documento necessário para este paciente.</span>{canEdit && <button onClick={() => setCreating(true)} style={primaryButtonStyle}><Plus size={14} /> Criar primeiro documento</button>}</div>
+                {termosLocais.map(item => (
+                  <button key={item.id} style={{ ...secondaryButtonStyle, width: '100%', marginBottom: 8 }}
+                    onClick={() => { setRegistroId(item.id); setCreating('toxin'); }}>
+                    <FileCheck2 size={16} /> Toxina botulínica · {formatDate(item.data, true)} · Assinado localmente
+                  </button>
+                ))}
+                {crios.map(item => (
+                  <button key={item.id} style={{ ...secondaryButtonStyle, width: '100%', marginBottom: 8 }}
+                    onClick={() => { setRegistroId(item.id); setCreating('crio'); }}>
+                    <FileCheck2 size={16} /> Criolipólise · {formatDate(item.data, true)} · Assinado localmente
+                  </button>
+                ))}
+                {contratos.map(item => (
+                  <button key={item.id} style={{ ...secondaryButtonStyle, width: '100%', marginBottom: 8 }}
+                    onClick={() => { setRegistroId(item.id); setCreating('massage'); }}>
+                    <FileCheck2 size={16} /> Contrato de massoterapia · {formatDate(item.data, true)} · Assinado localmente
+                  </button>
+                ))}
+                {selectedDocuments.length === 0 && termosLocais.length === 0 && contratos.length === 0 && crios.length === 0 ? (
+                  <div style={emptyStyle}><FileSignature size={34} /><strong>Nenhum documento criado</strong><span>Crie somente o documento necessário para este paciente.</span>{canEdit && <button onClick={() => setCreating('picker')} style={primaryButtonStyle}><Plus size={14} /> Criar primeiro documento</button>}</div>
                 ) : selectedDocuments.map((document) => {
                   const type = patientDocumentType(document.document_type);
                   const status = patientDocumentStatus(document);
@@ -515,7 +582,30 @@ export default function PatientDocuments({ pacientes, loadingPatients, canEdit }
         </section>
       </div>
 
-      {creating && selectedPatient && <CreateDialog patient={selectedPatient} onClose={() => setCreating(false)} onCreated={onCreated} />}
+      {creating && selectedPatient && canEdit && (
+        creating === 'picker' ? (
+          <DocumentPicker patient={selectedPatient} onSelect={setCreating} onClose={() => setCreating(null)} />
+        ) : creating === 'crio' ? (
+          <Criolipolise patient={selectedPatient} registroId={registroId}
+            onClose={() => { setRegistroId(null); setCreating(null); }} />
+        ) : creating === 'massage' ? (
+          <Massoterapia contrato patient={selectedPatient} registroId={registroId}
+            onClose={() => { setRegistroId(null); setCreating(null); }} />
+        ) : creating === 'toxin' ? (
+          <div style={overlayStyle}>
+            <div style={{ ...dialogStyle, maxWidth: 900, height: '92vh' }}>
+              <DialogHeader icon={FileSignature} title="Toxina botulínica" subtitle={selectedPatient.nome} onClose={() => { setRegistroId(null); setCreating(null); }} />
+              <iframe title="Consentimento de toxina botulínica" src="/termo-local.html#paciente"
+                style={{ width: '100%', flex: 1, border: 0 }}
+                onLoad={(event) => event.currentTarget.contentWindow.postMessage({
+                  id: selectedPatient.id, nome: selectedPatient.nome, registroId,
+                }, window.location.origin)} />
+            </div>
+          </div>
+        ) : (
+          <CreateDialog patient={selectedPatient} initialType={creating} onClose={() => setCreating(null)} onCreated={onCreated} />
+        )
+      )}
       {viewing && selectedPatient && <ViewDialog document={viewing} patient={selectedPatient} canEdit={canEdit} onClose={() => setViewing(null)} onSign={() => { setSigning(viewing); setViewing(null); }} onRevoke={() => revoke(viewing)} onDelete={() => removePending(viewing)} />}
       {signing && selectedPatient && <SignatureDialog document={signing} patient={selectedPatient} onClose={() => setSigning(null)} onSigned={onSigned} />}
     </div>

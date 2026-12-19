@@ -1,0 +1,63 @@
+.plan-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2100;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  background: #30262088;
+}
+.plan-paper {
+  width: min(940px, calc(100vw - 24px));
+  max-height: 94dvh;
+  overflow: auto;
+  border-radius: 16px;
+  background: white;
+  color: #412f30;
+  font-size: 14px;
+}
+.plan-paper header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 12px 18px;
+  background: #fff9f6;
+  border-bottom: 1px solid #ebdbd3;
+}
+.plan-paper header strong { margin-right: auto; font-size: 18px; }
+.plan-paper form { padding: 18px; }
+.plan-paper fieldset { border: 0; min-width: 0; padding: 0; }
+.plan-paper h3 { margin: 18px 0 12px; font-size: 15px; color: #874737; }
+.plan-paper button, .plan-paper select, .plan-paper input:not([type=checkbox]) {
+  border: 1px solid #e1d6cf;
+  border-radius: 8px;
+  padding: 8px;
+  background: white;
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  color: inherit;
+}
+.plan-paper input:not([type=checkbox]) { width: 100%; margin: 3px 0; }
+.plan-paper button { cursor: pointer; }
+.plan-paper button:disabled { opacity: .5; }
+.plan-paper button[type=submit] { margin-top: 20px; background: #984459; color: white; padding: 12px 16px; }
+.plan-paper label { display: block; }
+.plan-fields, .plan-pair, .plan-table { display: grid; gap: 10px; }
+.plan-fields { grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); }
+.plan-fields img { width: 100%; max-height: 180px; object-fit: contain; }
+.plan-pair { grid-template-columns: 42% minmax(0,1fr); gap: 20px; }
+.plan-face { display: block; width: 100%; max-height: 480px; touch-action: none; cursor: crosshair; }
+.plan-face svg { overflow: hidden; }
+.plan-paper .plan-row { display: grid; grid-template-columns: 1fr 26% 30px; align-items: center; gap: 6px; }
+.plan-table { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; margin-top: 10px; }
+.plan-table strong { display: block; min-height: 48px; font-size: 12px; overflow-wrap: anywhere; }
+@media (max-width: 680px) {
+  .plan-pair { grid-template-columns: minmax(0,1fr); }
+  .plan-paper header strong { width: 100%; }
+  .plan-paper select { flex: 1; }
+}

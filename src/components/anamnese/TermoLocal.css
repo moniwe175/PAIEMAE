@@ -1,0 +1,27 @@
+* { box-sizing: border-box; }
+body { background: #f6f1ee; color: #382d2b; margin: 0; font: 16px/1.55 system-ui, sans-serif; }
+main { max-width: 850px; margin: auto; padding: 18px; }
+header { padding: 16px 0; }
+header div, small { color: #895a51; font-weight: 600; }
+h1 { font: 36px Georgia, serif; margin: 6px 0; }
+h2 { font-size: 17px; line-height: 1.4; color: #69453d; }
+article { padding: clamp(18px, 5vw, 48px); margin: 0 0 20px; background: white; border-radius: 14px; }
+nav { display: flex; gap: 10px; flex-wrap: wrap; }
+input, select, button { font: inherit; border: 1px solid #dccac3; border-radius: 8px; background: white; padding: 9px 12px; max-width: 100%; }
+button, select { cursor: pointer; }
+button[type=submit] { background: #854e43; color: white; }
+label, label strong, input, canvas, img { display: block; width: 100%; margin-top: 8px; }
+.assinatura { margin: 20px 0; break-inside: avoid; }
+canvas { touch-action: none; cursor: crosshair; outline: 1px dashed #b89588; border-radius: 8px; }
+.assinatura button { margin-top: 8px; font-size: 14px; }
+[role=alert] { color: #a01d31; }
+@page { size: A4; margin: 15mm; }
+@media print {
+  header, button { display: none; }
+  body { background: white; font: 10pt/1.25 Arial, sans-serif; }
+  main, article { margin: 0; padding: 0; }
+  article + article { break-before: page; }
+  h2 { font-size: 11pt; }
+  p { margin: 5pt 0; }
+  img { width: 12cm; }
+}

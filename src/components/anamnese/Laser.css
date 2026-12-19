@@ -1,0 +1,11 @@
+.laser nav { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+.laser button[aria-pressed=true], .laser-tipos label:has(:checked) { background: #fff0f3; border-color: #984459; color: #852442; }
+.laser .plan-fields { margin: 12px 0; }
+.laser .plan-fields label, .laser header strong { min-width: 0; overflow-wrap: anywhere; }
+.laser select, .laser textarea { display: block; width: 100%; border-radius: 8px; border: 1px solid #e1d6cf; padding: 8px; }
+.laser-tipos { display: grid; grid-template-columns: repeat(auto-fit, minmax(116px,1fr)); gap: 6px; }
+.laser-tipos label { cursor: pointer; padding: 10px; border: 1px solid #eadbd7; border-radius: 10px; line-height: 1.5; }
+.laser input[type=radio], .laser input[type=checkbox] { width: auto; accent-color: #984459; margin-right: 6px; }
+.laser table { font-size: 12px; border-collapse: collapse; }
+.laser td, .laser th { border: 1px solid #eadbd7; overflow-wrap: anywhere; padding: 6px; }
+.laser th { background: #fff9f6; }

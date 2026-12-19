@@ -1,0 +1,22 @@
+.massoterapia p { margin: 14px 0; line-height: 1.6; }
+.massoterapia .assinatura { margin: 16px 0; }
+.massoterapia .assinatura canvas, .massoterapia .assinatura img {
+  display: block;
+  width: 100%;
+  margin: 8px 0;
+  border: 1px dashed #be9d92;
+  border-radius: 8px;
+  touch-action: none;
+}
+.mass-question {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid #eee5e0;
+}
+.mass-question label { white-space: nowrap; }
+.mass-detail { grid-column: 1 / -1; }
+.massoterapia table { width: 100%; min-width: 740px; }
+.massoterapia td, .massoterapia th { padding: 3px; }
+.massoterapia [role=alert] { color: #ae1234; }

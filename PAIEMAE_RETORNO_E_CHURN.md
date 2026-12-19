@@ -1,4 +1,4 @@
-# Agenda, retorno e risco de churn
+\# Agenda, retorno e risco de churn
 
 Registro das regras da tela **Pacientes** e da integração com a **Agenda**, em 12/12/2026.
 

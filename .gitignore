@@ -42,3 +42,6 @@ config/tokens/
 .vercel
 zip/
 *.zip
+
+# Relatórios locais com dados de pacientes
+/scripts/duplicados*.csv

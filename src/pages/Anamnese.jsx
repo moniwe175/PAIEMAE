@@ -9,6 +9,10 @@ import {
 import { fetchClients, fetchAnamneses, upsertAnamnese, deleteAnamnese, todayBRT } from '../services/supabaseService';
 import { getCurrentUser } from '../lib/supabase';
 import PatientDocuments from '../components/anamnese/PatientDocuments';
+import PlanoTratamento, { planosLocais } from '../components/anamnese/PlanoTratamento';
+import Massoterapia from '../components/anamnese/Massoterapia';
+import Laser from '../components/anamnese/Laser';
+import FacialEvelyn from '../components/anamnese/FacialEvelyn';
 
 // ─── Empty form ───────────────────────────────────────────────────────────────
 function emptyForm() {
@@ -113,6 +117,8 @@ function mapClientFromSupabase(client) {
     id: client.id,
     nome: client.name || '',
     telefone: client.phone || '',
+    nascimento: client.birthdate || '',
+    email: client.email || '',
     avatar: client.avatar || (client.name ? client.name.charAt(0).toUpperCase() : '?'),
   };
 }
@@ -1235,6 +1241,10 @@ export default function Anamnese() {
   const [selectedPaciente, setSelectedPaciente] = useState(null);
   const [isEditing, setIsEditing] = useState(false);
   const [showTypeModal, setShowTypeModal] = useState(null);
+  const [planPatient, setPlanPatient] = useState(null);
+  const [massagePatient, setMassagePatient] = useState(null);
+  const [laserPatient, setLaserPatient] = useState(null);
+  const [facialPatient, setFacialPatient] = useState(null);
   const [initialTipoFicha, setInitialTipoFicha] = useState('');
 
   // ── Carrega dados do Supabase ao montar (nenhum localStorage/sessionStorage) ──
@@ -1244,7 +1254,7 @@ export default function Anamnese() {
       setLoading(true);
       const [{ data: clientsData }, { data: anamnesesData }] = await Promise.all([
         fetchClients(),
-        fetchAnamneses(),
+        import.meta.env.DEV ? { data: [] } : fetchAnamneses(),
       ]);
       if (cancelled) return;
       setPacientes((clientsData || []).map(mapClientFromSupabase));
@@ -1352,8 +1362,37 @@ export default function Anamnese() {
     setView('view');
   };
 
+  const modelosLocais = {
+    'Plano de tratamento': setPlanPatient,
+    'Anamnese de massoterapia': setMassagePatient,
+    'Depilação a laser': setLaserPatient,
+    'Anamnese facial · Evelyn': setFacialPatient,
+  };
+  const [fichasLocais, setFichasLocais] = useState({});
+  const acessoLocal = import.meta.env.DEV && canEdit('anamnese');
+  useEffect(() => {
+    if (!acessoLocal || planPatient || massagePatient || laserPatient || facialPatient) return;
+    let ativo = true;
+    const mapa = {};
+    const incluir = (id, tipo) => {
+      mapa[id] ??= {};
+      mapa[id][tipo] = true;
+    };
+    const tipos = { 'massoterapia:anamnese': 'Anamnese de massoterapia', laser: 'Depilação a laser', facial: 'Anamnese facial · Evelyn' };
+    for (const chave of Object.keys(localStorage)) {
+      const partes = /^evelyn:(massoterapia:anamnese|laser|facial):([^:]+):/.exec(chave);
+      if (partes) incluir(partes[2], tipos[partes[1]]);
+    }
+    planosLocais().catch(() => []).then(ids => {
+      if (!ativo) return;
+      ids.forEach(id => incluir(id, 'Plano de tratamento'));
+      setFichasLocais(mapa);
+    });
+    return () => { ativo = false; };
+  }, [acessoLocal, planPatient, massagePatient, laserPatient, facialPatient]);
+  const exibidas = import.meta.env.DEV ? (acessoLocal ? fichasLocais : {}) : anamneses;
   const total = pacientes.length;
-  const comFicha = Object.keys(anamneses).length;
+  const comFicha = pacientes.filter(p => Object.keys(exibidas[p.id] || {}).length).length;
   const semFicha = total - comFicha;
 
   if (view === 'form' && selectedPaciente) {
@@ -1441,7 +1480,7 @@ export default function Anamnese() {
           </div>
         ) : filtered.map(p => {
           const key = String(p.id);
-          const fichas = anamneses[key] || {};
+          const fichas = exibidas[key] || {};
           const tiposPossiveis = ['Ficha Facial', 'Ficha Corporal', 'Ficha Capilar', 'Outros'];
           const tiposPreenchidos = Object.keys(fichas);
           const tiposFaltantes = tiposPossiveis.filter(t => !tiposPreenchidos.includes(t));
@@ -1479,7 +1518,7 @@ export default function Anamnese() {
               {/* Actions */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-end', flexShrink: 0 }}>
                 {/* Ações por ficha */}
-                {tiposPreenchidos.map(tipo => (
+                {!import.meta.env.DEV && tiposPreenchidos.map(tipo => (
                   <div key={tipo} style={{ display: 'flex', gap: 4 }}>
                     <button onClick={() => openView(p, tipo)} title={`Visualizar ${tipo}`} style={{ width: 28, height: 28, borderRadius: 8, border: '1px solid #E5E7EB', background: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                       <Eye style={{ width: 12, height: 12, color: '#6B7280' }} />
@@ -1498,7 +1537,7 @@ export default function Anamnese() {
                 ))}
                 
                 {/* Botão adicionar outras fichas */}
-                {canEdit('anamnese') && tiposFaltantes.length > 0 && (
+                {canEdit('anamnese') && (import.meta.env.DEV || tiposFaltantes.length > 0) && (
                   <button
                     onClick={() => setShowTypeModal(p)}
                     style={{
@@ -1517,12 +1556,15 @@ export default function Anamnese() {
         })}
       </div>
 
-      {/* Type Selection Modal */}
+      {planPatient && <PlanoTratamento patient={planPatient} onClose={() => setPlanPatient(null)} />}
+      {massagePatient && <Massoterapia patient={massagePatient} onClose={() => setMassagePatient(null)} />}
+      {laserPatient && <Laser patient={laserPatient} onClose={() => setLaserPatient(null)} />}
+      {facialPatient && <FacialEvelyn patient={facialPatient} onClose={() => setFacialPatient(null)} />}
       {showTypeModal && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 999, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div style={{ background: '#fff', borderRadius: 16, width: '100%', maxWidth: 400, padding: 24, boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)' }}>
+          <div style={{ background: '#fff', borderRadius: 16, width: '100%', maxWidth: 400, maxHeight: '94dvh', overflowY: 'auto', padding: 24, boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)' }}>
             <div style={{ fontSize: 18, fontWeight: 700, color: '#1F2937', marginBottom: 16 }}>Selecione o tipo de Ficha</div>
-            <p style={{ fontSize: 13, color: '#6B7280', marginBottom: 20 }}>Escolha o objetivo principal da ficha de anamnese para este paciente.</p>
+            <p style={{ fontSize: 13, color: '#6B7280', marginBottom: 20 }}>Escolha a ficha de {showTypeModal.nome}.</p>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {(() => {
@@ -1530,13 +1572,15 @@ export default function Anamnese() {
                 const fichas = anamneses[key] || {};
                 const tiposPossiveis = ['Ficha Facial', 'Ficha Corporal', 'Ficha Capilar', 'Outros'];
                 const tiposPreenchidos = Object.keys(fichas);
-                const tiposDisponiveis = tiposPossiveis.filter(t => !tiposPreenchidos.includes(t));
+                const tiposDisponiveis = import.meta.env.DEV ? Object.keys(modelosLocais)
+                  : tiposPossiveis.filter(t => !tiposPreenchidos.includes(t));
                 
                 return tiposDisponiveis.map(tipo => (
                   <button
                     key={tipo}
                     onClick={() => {
-                      openForm(showTypeModal, false, tipo);
+                      if (import.meta.env.DEV) modelosLocais[tipo](showTypeModal);
+                      else openForm(showTypeModal, false, tipo);
                       setShowTypeModal(null);
                     }}
                     style={{ padding: '14px 16px', borderRadius: 12, border: '1px solid #E5E7EB', background: '#FAFAFA', fontSize: 14, fontWeight: 600, color: '#374151', cursor: 'pointer', textAlign: 'left', display: 'flex', alignItems: 'center', justifyContent: 'space-between', transition: 'all 0.2s' }}
