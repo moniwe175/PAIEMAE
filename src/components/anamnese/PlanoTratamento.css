@@ -47,6 +47,13 @@
 .plan-paper button:disabled { opacity: .5; }
 .plan-paper button[type=submit] { margin-top: 20px; background: #984459; color: white; padding: 12px 16px; }
 .plan-paper label { display: block; }
+.clinica .abrir-ficha { display:flex; align-items:center; gap:4px; background:#a02d54; color:white; padding:7px 10px; border-radius:8px; font-size:12px; cursor:pointer; }
+.clinica .escolha { width:min(440px,100%); padding:22px; }
+.clinica .escolha h2 { font-size:18px; font-weight:700; }
+.clinica .escolha p { margin:8px 0 16px; }
+.clinica .escolha button { width:100%; display:flex; align-items:center; justify-content:space-between; margin-top:8px; text-align:left; padding:12px; }
+.clinica .escolha button:hover { background:#fff4f6; }
+.clinica [role=alert] { color:#ae1234; }
 .plan-fields, .plan-pair, .plan-table { display: grid; gap: 10px; }
 .plan-fields { grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); }
 .plan-fields img { width: 100%; max-height: 180px; object-fit: contain; }
@@ -61,3 +68,5 @@
   .plan-paper header strong { width: 100%; }
   .plan-paper select { flex: 1; }
 }
+
+.clinica.leitura .plan-paper header select, .clinica.leitura .plan-paper nav button[aria-pressed], .clinica.leitura .toxina nav button:nth-child(2), .clinica.leitura .plan-paper button[type=submit] { display:none; }

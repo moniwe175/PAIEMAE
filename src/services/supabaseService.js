@@ -8,7 +8,7 @@ function handleError(error, fallback = null) {
   return { data: fallback, error };
 }
 
-async function fetchAllPages(makeQuery, pageSize = 1000) {
+export async function fetchAllPages(makeQuery, pageSize = 1000) {
   const rows = [];
   for (let from = 0; ; from += pageSize) {
     const { data, error } = await makeQuery(from, from + pageSize - 1);
@@ -1318,12 +1318,14 @@ export async function deleteAppointment(id) {
 
 export async function fetchAnamneses() {
   if (!isSupabaseConfigured()) return handleError('Supabase not configured', []);
-  const { data, error } = await supabase
+  // A Agenda precisa apenas da identificação e do tipo clínico.
+  const { data, error } = await fetchAllPages((from, to) => supabase
     .from('anamneses')
-    .select('*')
-    .order('created_at', { ascending: false });
+    .select('id,client_id,tipo_ficha:form_data->>tipoFicha,paciente:form_data->>paciente,categoria:form_data->>categoria')
+    .order('id').range(from, to));
   if (error) return handleError(error, []);
-  return { data: data || [], error: null };
+  return { data: data.filter(row => !row.categoria || row.categoria === 'clinica')
+    .map(row => ({ ...row, form_data: { paciente: row.paciente, tipoFicha: row.tipo_ficha } })), error: null };
 }
 
 export async function upsertAnamnese(anamnese) {

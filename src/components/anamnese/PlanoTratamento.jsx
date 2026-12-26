@@ -1,42 +1,10 @@
 /* eslint-disable react/prop-types */
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { clinicDateKey } from '../../lib/clinicDate';
 import original from './planoOriginal.jpeg';
 import './PlanoTratamento.css';
 
 const areas = ['Frontal', 'Corrugador', 'Prócero', 'Orbicular dos olhos', 'Orbicular subpalpebral', 'Nariz', 'Orbicular da boca', 'Mentoniano', 'Outras'];
-
-export function planosLocais(patientId, plan) {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open('evelyn-planos-locais', 1);
-    request.onupgradeneeded = () => {
-      const store = request.result.createObjectStore('planos', { keyPath: 'id' });
-      store.createIndex('paciente', 'patientId');
-    };
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      const db = request.result;
-      const tx = db.transaction('planos', plan ? 'readwrite' : 'readonly');
-      const store = tx.objectStore('planos');
-      if (plan) store.add(plan);
-      const index = store.index('paciente');
-      if (patientId === undefined) {
-        const ids = [];
-        index.openKeyCursor(null, 'nextunique').onsuccess = ({ target }) => {
-          if (!target.result) return;
-          ids.push(target.result.key);
-          target.result.continue();
-        };
-        tx.oncomplete = () => resolve(ids);
-      } else {
-        const list = index.getAll(patientId);
-        tx.oncomplete = () => resolve(list.result.sort((a, b) => b.created - a.created));
-      }
-      tx.onabort = () => reject(tx.error);
-      db.close();
-    };
-  });
-}
 
 function Face({ second, lines, onChange }) {
   const pointer = useRef(null);
@@ -73,18 +41,16 @@ function Face({ second, lines, onChange }) {
   </div>;
 }
 
-export default function PlanoTratamento({ patient, onClose }) {
-  const [history, setHistory] = useState([]);
-  const [saved, setSaved] = useState(null);
-  const [maps, setMaps] = useState([[], []]);
-  const [labels, setLabels] = useState([]);
-  const [busy, setBusy] = useState(true);
+export default function PlanoTratamento({ registros, registroId, salvarRegistro, patient, onClose }) {
+  const [history, setHistory] = useState(registros);
+  const [saved, setSaved] = useState(() => registros.find(r => r.id === registroId));
+  const [maps, setMaps] = useState(saved?.maps || [[], []]);
+  const [labels, setLabels] = useState(saved?.labels || []);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const form = useRef(null);
   const patientId = String(patient.id);
-  useEffect(() => {
-    planosLocais(patientId).then(setHistory).catch(() => setError('Não foi possível abrir o histórico local.')).finally(() => setBusy(false));
-  }, [patientId]);
+
 
   function open(plan) {
     if (!saved && form.current?.dataset.dirty && !window.confirm('Descartar o plano ainda não salvo?')) return;
@@ -102,12 +68,13 @@ export default function PlanoTratamento({ patient, onClose }) {
     const plan = { id: crypto.randomUUID(), patientId, created: Date.now(), fields, maps, labels };
     setBusy(true);
     try {
-      setHistory(await planosLocais(patientId, plan));
+      await salvarRegistro(plan);
+      setHistory([plan, ...history]);
       setSaved(plan);
       setError('');
       form.current.parentElement.scrollTop = 0;
     } catch {
-      setError('Falha ao salvar neste navegador. Confira o espaço disponível.');
+      setError('Falha ao salvar. Confira sua conexão e as permissões da conta.');
     } finally {
       setBusy(false);
     }
@@ -191,8 +158,8 @@ export default function PlanoTratamento({ patient, onClose }) {
           </div>
         </fieldset>
         {error && <p role="alert">{error}</p>}
-        {saved ? <p>Plano salvo neste navegador. Selecione Novo plano para registrar outro atendimento.</p>
-          : <button type="submit" disabled={busy}>Salvar plano neste navegador</button>}
+        {saved ? <p>Plano salvo. Selecione Novo plano para registrar outro atendimento.</p>
+          : <button type="submit" disabled={busy}>Salvar plano</button>}
       </form>
     </section>
   </div>;

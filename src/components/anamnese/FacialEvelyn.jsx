@@ -31,12 +31,9 @@ const estilo = [
   'Nível de estresse diário?',
 ];
 
-export default function FacialEvelyn({ patient, onClose }) {
-  const prefixo = 'evelyn:facial:' + patient.id + ':';
-  const [lista, setLista] = useState(() => Object.keys(localStorage)
-    .filter(k => k.startsWith(prefixo)).map(k => JSON.parse(localStorage.getItem(k)))
-    .sort((a,b) => b.data.localeCompare(a.data)));
-  const [registro, setRegistro] = useState(null);
+export default function FacialEvelyn({ registros, registroId, salvarRegistro, patient, onClose }) {
+  const [lista, setLista] = useState(registros);
+  const [registro, setRegistro] = useState(() => registros.find(r => r.id === registroId));
   const [assinaturas, setAssinaturas] = useState({});
   const [erro, setErro] = useState('');
   const [alterado, setAlterado] = useState(false);
@@ -54,7 +51,7 @@ export default function FacialEvelyn({ patient, onClose }) {
     setErro('');
   }
 
-  function salvar(event) {
+  async function salvar(event) {
     event.preventDefault();
     if (registro) return;
     const valores = Object.fromEntries(new FormData(event.currentTarget));
@@ -62,11 +59,11 @@ export default function FacialEvelyn({ patient, onClose }) {
     if (!assinaturas.folha1 || !assinaturas.folha2) return setErro('Assine as duas folhas antes de salvar.');
     const item = { id: crypto.randomUUID(), data: new Date().toISOString(), dados: valores, assinaturas };
     try {
-      localStorage.setItem(prefixo + item.id, JSON.stringify(item));
+      await salvarRegistro(item);
       setLista([item, ...lista]);
       abrir(item);
     } catch {
-      setErro('Não foi possível salvar. Confira o espaço disponível no navegador.');
+      setErro('Falha ao salvar. Verifique a conexão e as permissões da conta.');
     }
   }
 
@@ -127,8 +124,8 @@ export default function FacialEvelyn({ patient, onClose }) {
           {assinar(2)}
         </fieldset>
         {erro && <p role="alert">{erro}</p>}
-        {registro ? <p>Salvo neste navegador em {new Date(registro.data).toLocaleString('pt-BR')}</p>
-          : <button type="submit">Salvar anamnese neste navegador</button>}
+        {registro ? <p>Salvo em {new Date(registro.data).toLocaleString('pt-BR')}</p>
+          : <button type="submit">Salvar anamnese</button>}
       </form>
     </section>
   </div>;

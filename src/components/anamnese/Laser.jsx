@@ -25,17 +25,10 @@ const medicamentos = ['Isotretinoína (Roacutan®)', 'Antibióticos (Tetraciclin
   'Anticoncepcionais', 'Corticoides', 'Antidepressivos', 'Anticoagulantes', 'Fitoterápicos (Erva de São João, etc.)', 'Outros'];
 const parametros = ['Data', 'Área tratada', 'Frequência (Hz)', 'Largura de pulso (ms)', 'Intensidade / Fluência (J/cm²)', 'Resposta do pelo', 'Reações / Observações', 'Profissional'];
 
-function historico(prefixo) {
-  return Object.keys(localStorage).filter(k => k.startsWith(prefixo))
-    .map(k => JSON.parse(localStorage.getItem(k)))
-    .sort((a,b) => b.criado.localeCompare(a.criado));
-}
-
-export default function Laser({ patient, onClose }) {
-  const prefixo = 'evelyn:laser:' + patient.id + ':';
-  const [lista, setLista] = useState(() => historico(prefixo));
-  const [sessao, setSessao] = useState(false);
-  const [registro, setRegistro] = useState(null);
+export default function Laser({ registros, registroId, salvarRegistro, patient, onClose }) {
+  const [lista, setLista] = useState(registros);
+  const [sessao, setSessao] = useState(() => !!registros.find(r => r.id === registroId)?.sessao);
+  const [registro, setRegistro] = useState(() => registros.find(r => r.id === registroId));
   const [assinaturas, setAssinaturas] = useState({});
   const [erro, setErro] = useState('');
   const [alterado, setAlterado] = useState(false);
@@ -55,7 +48,7 @@ export default function Laser({ patient, onClose }) {
     setErro('');
   }
 
-  function salvar(event) {
+  async function salvar(event) {
     event.preventDefault();
     if (registro) return;
     const valores = Object.fromEntries(new FormData(event.currentTarget));
@@ -66,11 +59,11 @@ export default function Laser({ patient, onClose }) {
     const item = { id: crypto.randomUUID(), criado: new Date().toISOString(), sessao, dados: valores,
       ...(!sessao && { consentimento, assinaturas }) };
     try {
-      localStorage.setItem(prefixo + item.id, JSON.stringify(item));
+      await salvarRegistro(item);
       setLista([item, ...lista]);
       abrirSalvo(item);
     } catch {
-      setErro('Não foi possível salvar neste navegador. Confira o espaço disponível.');
+      setErro('Falha ao salvar. Verifique a conexão e as permissões da conta.');
     }
   }
 
@@ -170,8 +163,8 @@ export default function Laser({ patient, onClose }) {
           </>}
         </fieldset>
         {erro && <p role="alert">{erro}</p>}
-        {registro ? <p>Salvo neste navegador em {new Date(registro.criado).toLocaleString('pt-BR')}</p>
-          : <button type="submit">Salvar {sessao ? 'sessão' : 'anamnese'} neste navegador</button>}
+        {registro ? <p>Salvo em {new Date(registro.criado).toLocaleString('pt-BR')}</p>
+          : <button type="submit">Salvar {sessao ? 'sessão' : 'anamnese'}</button>}
       </form>
     </section>
   </div>;

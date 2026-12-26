@@ -21,22 +21,15 @@ const modelo = {
   fim: '4. Afirmo não haver omitido ou alterado dados ao expor meus antecedentes clínicos. Li detalhadamente este consentimento e entendi totalmente, autorizo o profissional nomeado a realizar o procedimento previamente explicado. Em prova da conformidade com todo o exposto, assino o presente termo.',
 };
 
-const prefixo = id => 'evelyn:criolipolise:' + id + ':';
-export function registrosCrio(id) {
-  return Object.keys(localStorage).filter(key => key.startsWith(prefixo(id)))
-    .map(key => JSON.parse(localStorage.getItem(key)))
-    .sort((a,b) => b.data.localeCompare(a.data));
-}
-
-export default function Criolipolise({ patient, registroId, onClose }) {
-  const [registro, setRegistro] = useState(() => registroId && registrosCrio(patient.id).find(r => r.id === registroId));
+export default function Criolipolise({ registros, salvarRegistro, patient, registroId, onClose }) {
+  const [registro, setRegistro] = useState(() => registroId && registros.find(r => r.id === registroId));
   const [assinaturas, setAssinaturas] = useState({});
   const [erro, setErro] = useState('');
   const [editado, setEditado] = useState(false);
   const termo = registro?.modelo || modelo;
   const dados = registro?.campos || {};
 
-  function salvar(event) {
+  async function salvar(event) {
     event.preventDefault();
     if (registro) return;
     const campos = Object.fromEntries(new FormData(event.currentTarget));
@@ -44,11 +37,11 @@ export default function Criolipolise({ patient, registroId, onClose }) {
     if (!assinaturas.cliente) return setErro('Assine o termo antes de salvar.');
     const item = { id: crypto.randomUUID(), data: new Date().toISOString(), modelo, campos, assinaturas };
     try {
-      localStorage.setItem(prefixo(patient.id) + item.id, JSON.stringify(item));
+      await salvarRegistro(item);
       setRegistro(item);
       setErro('');
     } catch {
-      setErro('Falha ao salvar. Confira o espaço disponível neste navegador.');
+      setErro('Falha ao salvar. Verifique a conexão e as permissões da conta.');
     }
   }
 
@@ -91,8 +84,8 @@ export default function Criolipolise({ patient, registroId, onClose }) {
           <AssinaturaLocal campo="cliente" titulo="Assinatura do paciente" registro={registro} setAssinaturas={setAssinaturas} />
         </fieldset>
         {erro && <p role="alert">{erro}</p>}
-        {registro ? <p>Salvo neste navegador em {new Date(registro.data).toLocaleString('pt-BR')}</p>
-          : <button type="submit">Salvar termo neste navegador</button>}
+        {registro ? <p>Salvo em {new Date(registro.data).toLocaleString('pt-BR')}</p>
+          : <button type="submit">Salvar termo</button>}
       </form>
     </section>
   </div>;

@@ -36,19 +36,8 @@ const perguntas = [
 ];
 const medidas = ['Peso', 'Braço', 'Busto', 'Cintura', 'Umbigo', 'Cint. bx', 'Quadril', 'Coxa', 'Perna', 'Pant.'];
 
-function chave(id, contrato) {
-  return 'evelyn:massoterapia:' + (contrato ? 'contrato:' : 'anamnese:') + id + ':';
-}
-
-export function registrosMassoterapia(id, contrato) {
-  const prefixo = chave(id, contrato);
-  return Object.keys(localStorage).filter(key => key.startsWith(prefixo))
-    .map(key => JSON.parse(localStorage.getItem(key)))
-    .sort((a,b) => b.data.localeCompare(a.data));
-}
-
-export default function Massoterapia({ patient, contrato = false, registroId, onClose }) {
-  const [lista, setLista] = useState(() => registrosMassoterapia(patient.id, contrato));
+export default function Massoterapia({ registros, salvarRegistro, patient, contrato = false, registroId, onClose }) {
+  const [lista, setLista] = useState(registros);
   const [registro, setRegistro] = useState(() => lista.find(item => item.id === registroId));
   const [assinaturas, setAssinaturas] = useState({});
   const [erro, setErro] = useState('');
@@ -65,7 +54,7 @@ export default function Massoterapia({ patient, contrato = false, registroId, on
     setErro('');
   }
 
-  function salvar(event) {
+  async function salvar(event) {
     event.preventDefault();
     if (registro) return;
     const dados = Object.fromEntries(new FormData(event.currentTarget));
@@ -86,12 +75,12 @@ export default function Massoterapia({ patient, contrato = false, registroId, on
       ...(contrato ? { abertura, texto } : { declaracao }),
     };
     try {
-      localStorage.setItem(chave(patient.id, contrato) + item.id, JSON.stringify(item));
+      await salvarRegistro(item);
       setLista([item, ...lista]);
       setRegistro(item);
       setErro('');
     } catch {
-      setErro('Não foi possível salvar neste navegador. Verifique o espaço disponível.');
+      setErro('Falha ao salvar. Verifique a conexão e as permissões da conta.');
     }
   }
 
@@ -158,8 +147,8 @@ export default function Massoterapia({ patient, contrato = false, registroId, on
           </>}
         </fieldset>
         {erro && <p role="alert">{erro}</p>}
-        {registro ? <p>Salvo neste navegador em {new Date(registro.data).toLocaleString('pt-BR')}</p>
-          : <button type="submit">Salvar {contrato ? 'contrato' : 'anamnese'} neste navegador</button>}
+        {registro ? <p>Salvo em {new Date(registro.data).toLocaleString('pt-BR')}</p>
+          : <button type="submit">Salvar {contrato ? 'contrato' : 'anamnese'}</button>}
       </form>
     </section>
   </div>;
