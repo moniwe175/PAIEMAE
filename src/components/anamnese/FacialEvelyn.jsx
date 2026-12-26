@@ -37,7 +37,7 @@ export default function FacialEvelyn({ registros, registroId, salvarRegistro, pa
   const [assinaturas, setAssinaturas] = useState({});
   const [erro, setErro] = useState('');
   const [alterado, setAlterado] = useState(false);
-  const dados = registro?.dados || {};
+  const dados = registro?.dados || patient.rascunho || {};
 
   function podeSair() {
     return registro || (!alterado && !Object.values(assinaturas).some(Boolean))
@@ -69,7 +69,7 @@ export default function FacialEvelyn({ registros, registroId, salvarRegistro, pa
 
   function campo(nome, inicial = '', tipo = 'text') {
     return <label key={nome}>{nome}<input name={nome} type={tipo} required={nome === 'Nome' || nome.startsWith('Data da assinatura')}
-      defaultValue={registro ? dados[nome] : inicial} /></label>;
+      defaultValue={dados[nome] ?? inicial} /></label>;
   }
 
   function assinar(numero) {

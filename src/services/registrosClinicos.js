@@ -23,6 +23,18 @@ export async function carregarRegistros(paciente, modelo) {
   return itens.map(row => ({ ...row.form_data.registro, id: row.id }));
 }
 
+export async function carregarMapaPlano(paciente, id) {
+  const { data, error } = await supabase.from('anamneses')
+    .select('id,form_data')
+    .eq('client_id', paciente)
+    .eq('id', id)
+    .eq('form_data->>origem', origem)
+    .eq('form_data->>modelo', 'plano')
+    .single();
+  if (error) throw error;
+  return { ...data.form_data.registro, id: data.id };
+}
+
 export async function inserirRegistro(paciente, modelo, config, registro) {
   const autor = await getCurrentUser();
   if (!autor?.id || !paciente) throw new Error('Sessão inválida');

@@ -3,9 +3,41 @@
 .laser .plan-fields { margin: 12px 0; }
 .laser .plan-fields label, .laser header strong { min-width: 0; overflow-wrap: anywhere; }
 .laser select, .laser textarea { display: block; width: 100%; border-radius: 8px; border: 1px solid #e1d6cf; padding: 8px; }
-.laser-tipos { display: grid; grid-template-columns: repeat(auto-fit, minmax(116px,1fr)); gap: 6px; }
-.laser-tipos label { cursor: pointer; padding: 10px; border: 1px solid #eadbd7; border-radius: 10px; line-height: 1.5; }
-.laser input[type=radio], .laser input[type=checkbox] { width: auto; accent-color: #984459; margin-right: 6px; }
+.laser #laser-orientacao { margin: -6px 0 12px; color: #715f59; font-size: 13px; }
+.laser-tipos { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.laser-tipos label {
+  padding: 10px 7px 12px;
+  border: 1px solid #eadbd7;
+  border-radius: 12px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  break-inside: avoid;
+}
+.laser-tipos label:has(:enabled) { cursor: pointer; }
+.laser-tipos label:has(:enabled):hover { border-color: #c58495; }
+.laser-tipos label:has(:checked) { box-shadow: inset 0 0 0 1px #984459; }
+.laser-tipos label:has(:focus-visible) { outline: 2px solid #852442; outline-offset: 2px; }
+.laser-retrato {
+  display: block;
+  width: min(100%, 98px);
+  aspect-ratio: 1;
+  margin: 0 auto;
+  border-radius: 50%;
+  background: white url('./fototipos.webp') no-repeat;
+  background-size: 300% 200%;
+  box-shadow: 0 0 0 1px #eadbd7;
+}
+.laser-tipos b { display: flex; align-items: center; justify-content: center; margin: 7px 0 4px; font-size: 15px; }
+.plan-paper.laser input[type=radio], .laser input[type=checkbox] { width: auto; accent-color: #984459; margin-right: 6px; }
+@media (max-width: 820px) {
+  .laser-tipos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 450px) {
+  .laser-tipos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .laser-retrato { width: min(100%, 80px); }
+}
 .laser table { font-size: 12px; border-collapse: collapse; }
 .laser td, .laser th { border: 1px solid #eadbd7; overflow-wrap: anywhere; padding: 6px; }
 .laser th { background: #fff9f6; }

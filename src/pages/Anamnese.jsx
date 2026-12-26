@@ -113,15 +113,18 @@ export default function Anamnese() {
   const comFicha = pacientes.filter(p => porPaciente.has(p.id)).length;
   const semFicha = total - comFicha;
 
-  async function abrir(modelo, registroId) {
+  async function abrir(modelo, registroId, anexoInicial) {
     setOcupado(true);
     setErro('');
     try {
       const registros = await carregarRegistros(paciente.id, modelo);
       if (registroId && !registros.some(r => r.id === registroId)) throw new Error();
-      setAberto({ modelo, registros, registroId });
+      setAberto({ modelo, registros, registroId, anexoInicial });
+      if (anexoInicial) setSection('documents');
+      return true;
     } catch {
       setErro('Não foi possível abrir o histórico. Confira a conexão e tente novamente.');
+      return false;
     } finally {
       setOcupado(false);
     }
@@ -239,6 +242,9 @@ export default function Anamnese() {
       </div>}
       {aberto && <Form patient={paciente} contrato={aberto.modelo === 'contrato'} registros={aberto.registros}
         registroId={aberto.registroId} salvarRegistro={salvarRegistro}
+        abrirTermo={edicao && aberto.modelo === 'plano' ? anexo => abrir('toxina', null, anexo) : undefined}
+        anexoInicial={aberto.anexoInicial}
+        planos={aberto.modelo === 'toxina' ? indice.filter(i => i.client_id === paciente.id && i.modelo === 'plano') : undefined}
         onClose={() => { if (!ocupado) { setAberto(null); setPaciente(null); } }} />}
       {ocupado && <div className="plan-overlay" style={{zIndex:2500}} role="status">
         <strong style={{background:'white',padding:16,borderRadius:12}}>{aberto ? 'Salvando…' : 'Abrindo…'}</strong>

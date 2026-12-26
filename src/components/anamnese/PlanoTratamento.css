@@ -8,7 +8,8 @@
   background: #30262088;
 }
 .plan-paper {
-  width: min(940px, calc(100vw - 24px));
+  width: min(1160px, calc(100vw - 32px));
+  height: min(92dvh, 920px);
   max-height: 94dvh;
   overflow: auto;
   border-radius: 16px;
@@ -48,7 +49,7 @@
 .plan-paper button[type=submit] { margin-top: 20px; background: #984459; color: white; padding: 12px 16px; }
 .plan-paper label { display: block; }
 .clinica .abrir-ficha { display:flex; align-items:center; gap:4px; background:#a02d54; color:white; padding:7px 10px; border-radius:8px; font-size:12px; cursor:pointer; }
-.clinica .escolha { width:min(440px,100%); padding:22px; }
+.clinica .escolha { width:min(480px, calc(100vw - 32px)); height:auto; padding:24px; }
 .clinica .escolha h2 { font-size:18px; font-weight:700; }
 .clinica .escolha p { margin:8px 0 16px; }
 .clinica .escolha button { width:100%; display:flex; align-items:center; justify-content:space-between; margin-top:8px; text-align:left; padding:12px; }
@@ -58,6 +59,20 @@
 .plan-fields { grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); }
 .plan-fields img { width: 100%; max-height: 180px; object-fit: contain; }
 .plan-pair { grid-template-columns: 42% minmax(0,1fr); gap: 20px; }
+.plan-consent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px;
+  margin: 0 0 14px;
+  background: #fff5f6;
+  border-radius: 12px;
+  color: #793049;
+}
+.plan-consent span { display: block; font-size: 13px; margin-top: 3px; color: #674b47; }
+.plan-paper .plan-consent button { color: white; border: none; background: #9b3254; font-weight: 600; padding: 10px 14px; }
 .plan-face { display: block; width: 100%; max-height: 480px; touch-action: none; cursor: crosshair; }
 .plan-face svg { overflow: hidden; }
 .plan-paper .plan-row { display: grid; grid-template-columns: 1fr 26% 30px; align-items: center; gap: 6px; }

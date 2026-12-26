@@ -8,12 +8,12 @@ import './Laser.css';
 
 const consentimento = 'Declaro que as informações acima são verdadeiras e completas. Fui informada sobre o procedimento de depilação a laser, seus benefícios, possíveis reações e riscos, e tive todas as minhas dúvidas esclarecidas. Autorizo a realização do tratamento e me comprometo a seguir todas as orientações fornecidas pela profissional responsável.';
 const tipos = [
-  ['I', 'Sempre queima, nunca bronzeia.'],
-  ['II', 'Quase sempre queima, pouco bronzeia.'],
-  ['III', 'Às vezes queima, bronzeia gradualmente.'],
-  ['IV', 'Raramente queima, bronzeia facilmente.'],
-  ['V', 'Muito raramente queima, bronzeia intensamente.'],
-  ['VI', 'Nunca queima, bronzeia intensamente.'],
+  ['I', 'Sempre queima, nunca bronzeia.', '0% 0%'],
+  ['II', 'Quase sempre queima, pouco bronzeia.', '50% 0%'],
+  ['III', 'Às vezes queima, bronzeia gradualmente.', '100% 0%'],
+  ['IV', 'Raramente queima, bronzeia facilmente.', '0% 100%'],
+  ['V', 'Muito raramente queima, bronzeia intensamente.', '50% 100%'],
+  ['VI', 'Nunca queima, bronzeia intensamente.', '100% 100%'],
 ];
 const cores = ['Loiros', 'Castanhos claros', 'Castanhos escuros', 'Pretos', 'Ruivos', 'Brancos/Grisalhos'];
 const areas = ['Axilas', 'Virilha (cavada)', 'Virilha (intermediária)', 'Virilha (completa)', 'Buço', 'Rosto',
@@ -27,15 +27,15 @@ const parametros = ['Data', 'Área tratada', 'Frequência (Hz)', 'Largura de pul
 
 export default function Laser({ registros, registroId, salvarRegistro, patient, onClose }) {
   const [lista, setLista] = useState(registros);
-  const [sessao, setSessao] = useState(() => !!registros.find(r => r.id === registroId)?.sessao);
+  const [sessao, setSessao] = useState(() => registroId ? !!registros.find(r => r.id === registroId)?.sessao : !!patient.abrirSessao);
   const [registro, setRegistro] = useState(() => registros.find(r => r.id === registroId));
   const [assinaturas, setAssinaturas] = useState({});
   const [erro, setErro] = useState('');
   const [alterado, setAlterado] = useState(false);
   const fichas = lista.filter(r => !r.sessao);
   const sessoes = lista.filter(r => r.sessao).sort((a,b) => b.dados.Data.localeCompare(a.dados.Data));
-  const dados = registro?.dados || {};
-  const perfil = registro?.dados || (sessao ? lista[0]?.dados : null) || {};
+  const dados = registro?.dados || (!sessao && patient.rascunho) || {};
+  const perfil = registro?.dados || (sessao ? lista[0]?.dados : patient.rascunho) || {};
 
   function abrir(proxima, item = null) {
     if (!registro && (alterado || Object.values(assinaturas).some(Boolean)) &&
@@ -128,11 +128,18 @@ export default function Laser({ registros, registroId, salvarRegistro, patient, 
             {campo('Telefone/WhatsApp', patient.telefone, 'tel')}{campo('E-mail', patient.email, 'email')}
             {campo('Profissão')}{campo('Como nos conheceu?')}
           </div>}
-          <h3>2. Fototipo de Fitzpatrick</h3>
-          <div className="laser-tipos">{tipos.map(([v, descricao]) => <label key={v}>
-            <input type="radio" name="Fototipo" required value={v} defaultChecked={perfil.Fototipo === v} />
-            <b>{v}</b><br />{descricao}
-          </label>)}</div>
+          <h3 id="laser-fototipo">2. Fototipo de Fitzpatrick</h3>
+          <p id="laser-orientacao">Imagens ilustrativas. Considere como a pele do paciente costuma reagir ao sol.</p>
+          <div className="laser-tipos" role="radiogroup" aria-labelledby="laser-fototipo" aria-describedby="laser-orientacao">
+            {tipos.map(([v, descricao, posicao]) => <label key={v}>
+              <span className="laser-retrato" aria-hidden="true" style={{ backgroundPosition: posicao }} />
+              <b>
+                <input type="radio" name="Fototipo" required value={v} defaultChecked={perfil.Fototipo === v} />
+                {v}
+              </b>
+              {descricao}
+            </label>)}
+          </div>
           <h3>Cor dos pelos</h3>{escolhas(cores, perfil)}
           {sessao ? <>
             <h3>Parâmetros do laser e evolução</h3>

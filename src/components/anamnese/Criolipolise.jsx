@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import AssinaturaLocal from './AssinaturaLocal';
 import mapa from './crioOriginal.jpeg';
+import Mapa3D from './Mapa3D';
 
 const modelo = {
   texto: `1. Pelo presente momento declaro estar ciente e autorizo a realizar o procedimento conhecido como “CRIOLIPÓLISE”.
@@ -21,11 +22,13 @@ const modelo = {
   fim: '4. Afirmo não haver omitido ou alterado dados ao expor meus antecedentes clínicos. Li detalhadamente este consentimento e entendi totalmente, autorizo o profissional nomeado a realizar o procedimento previamente explicado. Em prova da conformidade com todo o exposto, assino o presente termo.',
 };
 
+export { modelo as termoCrio };
 export default function Criolipolise({ registros, salvarRegistro, patient, registroId, onClose }) {
   const [registro, setRegistro] = useState(() => registroId && registros.find(r => r.id === registroId));
   const [assinaturas, setAssinaturas] = useState({});
   const [erro, setErro] = useState('');
   const [editado, setEditado] = useState(false);
+  const [tracos, setTracos] = useState([]);
   const termo = registro?.modelo || modelo;
   const dados = registro?.campos || {};
 
@@ -35,7 +38,8 @@ export default function Criolipolise({ registros, salvarRegistro, patient, regis
     const campos = Object.fromEntries(new FormData(event.currentTarget));
     if (!campos.Paciente.trim()) return setErro('Informe o nome do paciente.');
     if (!assinaturas.cliente) return setErro('Assine o termo antes de salvar.');
-    const item = { id: crypto.randomUUID(), data: new Date().toISOString(), modelo, campos, assinaturas };
+    const item = { id: crypto.randomUUID(), data: new Date().toISOString(), modelo, campos, assinaturas,
+      mapa3d: { versao: 1, tracos } };
     try {
       await salvarRegistro(item);
       setRegistro(item);
@@ -58,7 +62,7 @@ export default function Criolipolise({ registros, salvarRegistro, patient, regis
           if (registro || (!editado && !Object.values(assinaturas).some(Boolean)) || window.confirm('Descartar o preenchimento atual?')) onClose();
         }}>Fechar</button>
       </header>
-      <form onSubmit={salvar} onChange={() => setEditado(true)}>
+      <form onSubmit={salvar} onChange={e => { if (e.target.name) setEditado(true); }}>
         <fieldset disabled={!!registro}>
           <p style={{ whiteSpace: 'pre-line' }}>{termo.texto}</p>
           <div role="group" aria-label="Autorização de imagem" className="mass-question">
@@ -78,10 +82,15 @@ export default function Criolipolise({ registros, salvarRegistro, patient, regis
             <div className="plan-fields" key={local}>
               {campo(local + ' · referência (cm)')}{campo(local + ' · medida (cm)')}
             </div>)}
-          <AssinaturaLocal campo="areas" titulo="Áreas trabalhadas" mapa={mapa} registro={registro} setAssinaturas={setAssinaturas} />
+        </fieldset>
+        {registro && !registro.mapa3d
+          ? <AssinaturaLocal campo="areas" titulo="Áreas trabalhadas" mapa={mapa} registro={registro} />
+          : <Mapa3D linhas={registro?.mapa3d?.tracos ?? tracos} onChange={registro ? null : novas => { setTracos(novas); setEditado(true); }} />}
+        <fieldset disabled={!!registro}>
           <label>Anotações<textarea name="notas" rows={4} style={{width:'100%', border:'1px solid #e1d6cf', borderRadius:8}}
             defaultValue={dados.notas} /></label>
           <AssinaturaLocal campo="cliente" titulo="Assinatura do paciente" registro={registro} setAssinaturas={setAssinaturas} />
+          {registro?.assinaturas?.profissional && <AssinaturaLocal campo="profissional" titulo="Assinatura profissional" registro={registro} />}
         </fieldset>
         {erro && <p role="alert">{erro}</p>}
         {registro ? <p>Salvo em {new Date(registro.data).toLocaleString('pt-BR')}</p>

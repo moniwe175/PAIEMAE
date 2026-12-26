@@ -1,9 +1,9 @@
 .toxina * { box-sizing: border-box; }
 .toxina { background: #f6f1ee; color: #382d2b; margin: 0; font: 16px/1.55 system-ui, sans-serif; }
-.toxina main { max-width: 850px; margin: auto; padding: 18px; }
+.toxina main { max-width: 100%; margin: auto; padding: 18px 24px; }
 .toxina header { padding: 16px 0; }
 .toxina header div, .toxina small { color: #895a51; font-weight: 600; }
-.toxina h1 { font: 36px Georgia, serif; margin: 6px 0; }
+.toxina h1 { font: clamp(22px, 2.15vw, 29px) Georgia, serif; margin: 6px 0; }
 .toxina h2 { font-size: 17px; line-height: 1.4; color: #69453d; }
 .toxina article { padding: clamp(18px, 5vw, 48px); margin: 0 0 20px; background: white; border-radius: 14px; }
 .toxina nav { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -15,8 +15,30 @@
 .toxina canvas { touch-action: none; cursor: crosshair; outline: 1px dashed #b89588; border-radius: 8px; }
 .toxina .assinatura button { margin-top: 8px; font-size: 14px; }
 .toxina [role=alert] { color: #a01d31; }
+.toxina .toxina-previa, .toxina-vinculo { background: #fff0f3; padding: 12px 16px; border-radius: 12px; margin: 0 0 12px; font-size: 14px; color: #852442; }
+.toxina .toxina-vinculo label { margin: 0; font-weight: 600; }
+.toxina-vinculo select { display: block; margin-top: 6px; width: 100%; }
+.toxina-mapas { background: white; border-radius: 14px; margin-bottom: 16px; padding: 18px; }
+.toxina-mapas h2 { margin: 4px 0; }
+.toxina-mapas p { margin: 4px 0 14px; font-size: 14px; }
+.toxina-galeria { display: grid; grid-template-columns: 54fr 46fr; gap: 12px; align-items: center; }
+.toxina-galeria figure { border-radius: 12px; border: 1px solid #efdfd9; overflow: hidden; margin: 0; break-inside: avoid; }
+.toxina-galeria figure:first-child { grid-row: span 2; }
+.toxina-galeria figure:first-child:nth-last-child(4) { grid-row: span 3; }
+.toxina-galeria figure:only-child { grid-column: 1 / -1; width: min(100%, 320px); justify-self: center; }
+.toxina .toxina-galeria img { margin: 0; width: 100%; max-height: 375px; object-fit: contain; background: #fcf8f6; }
+.toxina .toxina-galeria figure:first-child:nth-last-child(4) ~ figure img { max-height: 140px; }
+.toxina-galeria figcaption { padding: 5px; font-size: 13px; font-weight: 600; text-align: center; color: #783249; }
+@media screen and (max-width: 600px) {
+  .toxina main, .toxina form { padding: 8px; }
+  .toxina h1 { font-size: 23px; }
+  .toxina-galeria { grid-template-columns: minmax(0,1fr); }
+}
 @page { size: A4; margin: 15mm; }
 @media print {
+  .toxina-mapas, .toxina-galeria { display: block; }
+  .toxina-galeria figure { display: inline-block; vertical-align: top; width: 46%; margin: 1%; }
+  .toxina-mapas + article { break-before: page; }
   .toxina header, .toxina button { display: none; }
   .toxina { background: white; font: 10pt/1.25 Arial, sans-serif; }
   .toxina main, .toxina article { margin: 0; padding: 0; }
@@ -26,5 +48,13 @@
   .toxina img { width: 12cm; }
 }
 
-@media screen { .toxina header { display:block; position:static; } }
-@media print { body:has(.toxina) * { visibility:hidden; } body:has(.toxina) .toxina, body:has(.toxina) .toxina * { visibility:visible; } .plan-overlay:has(.toxina), .toxina { position:absolute; inset:0; display:block; max-height:none; overflow:visible; } }
+@media screen { .plan-paper.toxina header { display:block; position:static; background: transparent; padding: 0 0 12px; } }
+@media print {
+  /* Retira o termo dos limites de altura e rolagem do painel durante a impressão. */
+  html:has(.toxina), body:has(.toxina) { height: auto !important; overflow: visible !important; display: block; }
+  body:has(.toxina) *:has(.toxina) { display: contents !important; }
+  body:has(.toxina) *:not(:has(.toxina), .toxina, .toxina *) { display: none !important; }
+  .plan-paper.toxina { position: static; width: 100%; max-height: none; overflow: visible; border-radius: 0; }
+  .plan-paper.toxina form { padding: 0; }
+  .plan-paper.toxina header, .plan-paper.toxina button { display: none; }
+}

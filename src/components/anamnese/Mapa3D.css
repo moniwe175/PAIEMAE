@@ -1,0 +1,70 @@
+.mapa3d {
+  min-width: 0;
+  scroll-margin-top: 80px;
+  margin: 16px 0;
+  border: 1px solid #eadfda;
+  border-radius: 16px;
+  background: #fff;
+  padding: 14px;
+  color: #573941;
+  break-inside: avoid;
+}
+.mapa3d.mapa-rosto {margin:0;padding:10px}
+.plan-paper:has(.mapa3d) .mass-question input[type=radio] {width:auto}
+.mapa-topo,.mapa-topo strong,.mapa-acoes,.mapa-rotacao,.mapa-vistas,.mapa-marcacoes {
+  display:flex; align-items:center; gap:6px; flex-wrap:wrap;
+}
+.mapa-topo {justify-content:space-between;margin-bottom:10px}
+.mapa-topo strong {font-size:15px}
+.mapa-topo svg {color:#a23c5d}
+.mapa3d small {display:block;font-size:12px;color:#785d61;margin:7px 0 10px}
+.plan-paper .mapa3d button,.plan-paper .mapa3d select {
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  font-weight:600;
+  line-height:1.3;
+  font-size:12px;
+  padding:7px 9px;
+  background:white;
+}
+.mapa-acoes svg {width:14px;height:14px}
+.plan-paper .mapa3d button[aria-pressed=true] {color:white;background:#9b3254;border-color:#9b3254}
+.mapa-acoes button:last-child {margin-left:auto}
+.plan-paper .mapa3d button:not(:disabled):hover {border-color:#a14059}
+.mapa-paineis {display:grid;gap:10px;grid-template-columns: repeat(3,minmax(0,1fr))}
+.mapa-rosto .mapa-paineis {grid-template-columns: minmax(0,1fr)}
+.mapa-focos {
+  display:grid;
+  grid-template-columns:repeat(4, minmax(0,1fr));
+  gap:3px;
+  padding:4px;
+  margin-bottom:10px;
+  background:#f6eeec;
+  border-radius:10px;
+}
+.plan-paper .mapa3d .mapa-focos button:not([aria-pressed=true]) {background:transparent;color:#754f49}
+.plan-paper .mapa3d .mapa-focos button {border:0;padding:9px 0}
+.mapa-paineis>div {border:1px solid #eee5e0;border-radius:12px;overflow:hidden;background:radial-gradient(ellipse at 50% 40%, #fffdfa, #f3eeeb)}
+.mapa-palco {position:relative;width:100%;overflow:hidden;user-select:none;touch-action:none}
+.mapa-palco canvas {position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.mapa-palco canvas:first-child {filter:drop-shadow(2px 6px 6px #6a4b3c26)}
+.mapa-rotacao {border-top:1px solid #f1e5e0; padding:8px;background:#fffaf8; flex-wrap:nowrap}
+.plan-paper .mapa3d .mapa-rotacao select {background:transparent;padding:4px 0;border:none;width:auto;cursor:pointer}
+.plan-paper .mapa3d .mapa-rotacao input[type=range] {flex:1;min-width:40px;max-width:100%;padding:0;margin:0 4px;border:0;cursor:ew-resize;accent-color:#9b3254}
+.mapa-vistas {display:none}
+.mapa-marcacoes {margin-top:8px}
+.plan-paper .mapa-marcacoes button {background:#fff3f6;border:0;color:#983452}
+@media(max-width:720px){
+  .mapa3d {scroll-margin-top:128px}
+  .plan-paper:has(.mapa3d) fieldset {margin-inline:0}
+  .mapa-paineis {grid-template-columns:minmax(0,1fr)}
+  .mapa-paineis>div:not(.mapa-ativo){display:none}
+  .mapa-palco {max-height:none;margin:auto;max-width:300px}
+  .mapa-vistas {display:flex;margin-bottom:7px}
+  .plan-paper .mapa3d button {font-size:11px;padding:7px}
+  .mapa3d {padding:8px}
+}
+@media print {
+  .mapa-acoes,.mapa-vistas,.mapa-marcacoes,.mapa-rotacao input,.mapa3d small {display:none}
+  .mapa-corpo .mapa-paineis {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .mapa-corpo .mapa-paineis>div {display:block}
+}

@@ -35,6 +35,7 @@ const perguntas = [
   ['Fuma?'], ['Bebe?'], ['Faz uso de algum medicamento controlado?'],
 ];
 const medidas = ['Peso', 'Braço', 'Busto', 'Cintura', 'Umbigo', 'Cint. bx', 'Quadril', 'Coxa', 'Perna', 'Pant.'];
+export const termosMassoterapia = { abertura, texto };
 
 export default function Massoterapia({ registros, salvarRegistro, patient, contrato = false, registroId, onClose }) {
   const [lista, setLista] = useState(registros);
@@ -43,7 +44,7 @@ export default function Massoterapia({ registros, salvarRegistro, patient, contr
   const [erro, setErro] = useState('');
   const [alterado, setAlterado] = useState(false);
   const titulo = contrato ? 'Contrato de massoterapia' : 'Anamnese de massoterapia';
-  const campos = registro?.campos || {};
+  const campos = registro?.campos || patient.rascunho || {};
   const pendente = !registro && (alterado || Object.values(assinaturas).some(Boolean));
 
   function abrir(item) {
